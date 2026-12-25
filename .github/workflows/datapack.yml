@@ -1,6 +1,6 @@
 # Keeps the road data of Vietnam as fresh as OpenStreetMap: every hour it adds what was changed on the map, and
 # publishes the result as files of the release "datapack-latest", at addresses that never change:
-#   .../releases/download/datapack-latest/vn.wnchanges   what is new, a few kilobytes. The app asks for this one.
+#   .../releases/download/datapack-latest/vn.wnchanges   what is new, at most 150 KB. The app asks for this one.
 #   .../releases/download/datapack-latest/vn.wnpack      the whole file, about 4.5 MB
 #
 # Tools/hourly.py does the work, and its head explains it. When something goes wrong, what is published stays as it is,
@@ -8,7 +8,9 @@
 #
 # GitHub leaves out most hours of a schedule: such workflows ran one to five times a day in December 2026. So every run
 # starts the next one. Its second job waits in the environment "next-hour", which takes no computer: in the settings of
-# this repository that environment has a wait timer of 55 minutes. The schedule only begins anew when this chain broke.
+# this repository that environment has a wait timer of 55 minutes. After as long again the third job looks whether the
+# new run lives. The schedule stays for two things: it begins anew when this chain broke all the same, and only about
+# its failures GitHub sends the owner a mail.
 name: datapack
 
 on:
@@ -39,13 +41,17 @@ jobs:
       group: datapack
       cancel-in-progress: false
     steps:
+      # The newest state of the branch, also when this run had to wait or is run again.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
 
       - name: Install osmium-tool
         run: |
           for wait in 0 20 60; do
             sleep "$wait"
-            sudo apt-get update && sudo apt-get install -y osmium-tool && break
+            sudo apt-get update || true     # it fails when any of the sources rests, also one that has no osmium
+            sudo apt-get install -y osmium-tool && break
           done
           osmium --version || echo "::warning::osmium-tool could not be installed"
 
@@ -61,11 +67,14 @@ jobs:
         id: data
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BY_HAND: ${{ github.event_name != 'schedule' && github.triggering_actor != 'github-actions[bot]' && '--by-hand' || '' }}
+          # Who presses "Re-run" looks at the result as well.
+          STARTED_BY: >-
+            ${{ github.run_attempt > 1 && 'hand' || github.event_name == 'schedule' && 'schedule'
+                || github.actor == 'github-actions[bot]' && 'itself' || 'hand' }}
           ACCEPT_LOSS: ${{ inputs.accept_loss && '--accept-loss' || '' }}
         run: |
           python3 Tools/hourly.py --work work --release datapack-latest --first first/vn.wnpack \
-            --history history.tsv --tests Tools/tests $BY_HAND $ACCEPT_LOSS
+            --history history.tsv --tests Tools/tests --started-by "$STARTED_BY" $ACCEPT_LOSS
 
       # Also after a failure: the hours that were added need not be added again.
       - name: Keep the roads
@@ -87,7 +96,8 @@ jobs:
             sleep "$wait"
             git pull --rebase && git push && exit 0
           done
-          echo "::warning::the line could not be pushed, the next one is due in a week"
+          echo "::warning::the line could not be pushed, it is tried again in a day"
+          [ "$GITHUB_EVENT_NAME" != schedule ]    # when it never works, somebody has to know
 
   next:
     name: Wait, then start the next run
@@ -95,12 +105,12 @@ jobs:
     if: ${{ !cancelled() }}   # also after a failure
     runs-on: ubuntu-slim
     timeout-minutes: 15
-    permissions:
+    permissions: &permissions
       actions: write
-    environment:
+    environment: &environment
       name: next-hour
       deployment: false
-    steps:
+    steps: &steps
       - name: Start the next run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,20 +126,31 @@ jobs:
 
           # Without the wait timer one run would follow the other at once.
           started=$(try gh run view "$GITHUB_RUN_ID" --json startedAt --jq .startedAt)
-          if [ $(($(date +%s) - $(date -d "$started" +%s))) -lt 2400 ]; then
-            echo "::error::The environment next-hour needs a wait timer of 55 minutes (Settings, Environments)."
+          if [ $(( $(date +%s) - $(date -d "$started" +%s) )) -lt 2400 ]; then
+            echo "::error::Too early. Has the environment next-hour lost its wait timer of 55 minutes (Settings," \
+              "Environments), or has somebody pressed 'Start all waiting jobs'?"
             exit 1
           fi
 
           # OpenStreetMap has the file of an hour two minutes after its end. So start at minute 4 when that is near.
-          left=$(((64 - $(date +%-M)) % 60))
+          left=$(( (64 - $(date +%-M)) % 60 ))
           if [ "$left" -lt 10 ]; then sleep "$((left * 60))"; fi
 
-          # When somebody has started a run meanwhile, that one goes on. The schedule only does when nobody else did.
-          newest=$(try gh run list --workflow datapack.yml --json databaseId,event \
-            --jq 'map(select(.event != "schedule"))[0].databaseId // 0')
+          # A newer run that lives goes on instead. One of the schedule does not count: it leaves the way to this one.
+          newest=$(try gh run list --workflow datapack.yml --json databaseId,event,status \
+            --jq 'map(select(.event != "schedule" and .status != "completed"))[0].databaseId // 0')
           if [ "$newest" -gt "$GITHUB_RUN_ID" ]; then
             echo "The run $newest goes on."
           else
             try gh workflow run datapack.yml --ref main
           fi
+
+  again:
+    name: Wait once more, then look whether the next run lives
+    needs: next
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions: *permissions
+    environment: *environment
+    steps: *steps

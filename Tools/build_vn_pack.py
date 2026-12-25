@@ -18,21 +18,17 @@ classification of a node to the checks of the finished pack, is one code path.
 
 Usage
 -----
-    python build_vn_pack.py [--out PATH] [--date YYYY-MM-DD]
+    python build_vn_pack.py --out PATH [--date YYYY-MM-DD]
                             [--only points|ways|all] [--compare-with OLDPACK]
                             [--cameras TABLE | --no-cameras]
                             [--cache DIR] [--offline] [--allow-partial]
     python build_vn_pack.py --osm-file PATH --osm-timestamp TIME
-                            [--out PATH] [--date YYYY-MM-DD]
+                            --out PATH [--date YYYY-MM-DD]
                             [--only points|ways|all] [--compare-with OLDPACK]
                             [--cameras TABLE | --no-cameras]
     python build_vn_pack.py --print-osmium-filters
 
-    --out PATH       Pack file to write. Default:
-                     ../iOSApp/Resources/DataPacks/vn.wnpack (relative to this
-                     file). A partial build (--only points or --only ways)
-                     needs an explicit --out, so that it can never replace the
-                     full pack by accident.
+    --out PATH       Pack file to write.
     --date D         Value of the "H generated" header line. Default: today.
     --only WHAT      points, ways or all (default: all).
     --compare-with OLDPACK
@@ -95,6 +91,7 @@ Building from a country extract
     4. osmium fileinfo -g header.option.osmosis_replication_timestamp
            vietnam-latest.osm.pbf
     5. python build_vn_pack.py --osm-file vn.osm --osm-timestamp <answer of 4>
+           --out vn.wnpack
 
   * The tag filters are defined once, see "What is taken from OpenStreetMap"
     in the code. The Overpass queries, the osmium expressions and the filter
@@ -431,8 +428,12 @@ def to_ascii(text):
 
 
 def log(message):
-    """Print one ASCII line and flush, so a log file can be followed."""
-    sys.stdout.write(to_ascii(message) + "\n")
+    """Print one ASCII line and flush, so a log file can be followed.
+
+    Values from the map are in it. GitHub's runner obeys what looks like
+    ##[...] anywhere in a line, so nobody may write that into the map.
+    """
+    sys.stdout.write(to_ascii(message).replace("##[", "# #[") + "\n")
     sys.stdout.flush()
 
 
@@ -2648,9 +2649,7 @@ def parse_args(argv):
                "module docstring for the steps with an extract, the licence "
                "duties and the Overpass etiquette.")
     parser.add_argument("--out", default=None, metavar="PATH",
-                        help="pack file to write (default: ../iOSApp/"
-                             "Resources/DataPacks/vn.wnpack next to this "
-                             "script; required with --only points or ways)")
+                        help="pack file to write")
     parser.add_argument("--osm-file", default=None, metavar="PATH",
                         help="read this OSM XML file (.osm or .osm.gz, "
                              "filtered with osmium) instead of asking a "
@@ -2702,12 +2701,8 @@ def parse_args(argv):
         parser.error("--osm-timestamp belongs to --osm-file")
     if args.compare_with is not None and args.only != "all":
         parser.error("--compare-with needs a complete build, without --only")
-    if args.out is None:
-        if args.only != "all":
-            parser.error("--only %s builds a partial pack: name the file "
-                         "with --out" % args.only)
-        args.out = os.path.normpath(os.path.join(
-            here, "..", "iOSApp", "Resources", "DataPacks", "vn.wnpack"))
+    if args.out is None and not args.print_osmium_filters:
+        parser.error("name the pack file with --out")
     return args
 
 

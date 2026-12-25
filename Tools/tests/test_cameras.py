@@ -11,7 +11,7 @@ import unittest
 
 from pack_support import OsmXml, PackTestCase, builder, stamp
 
-TABLE = builder.parse_args([]).cameras      # the one of the project
+TABLE = builder.parse_args(["--out", "x"]).cameras     # of the project
 sys.path.insert(0, os.path.dirname(TABLE))
 
 import make_table                           # noqa: E402

@@ -14,7 +14,7 @@ Hai địa chỉ không đổi:
 | Tệp | Địa chỉ |
 |---|---|
 | Cả tệp, khoảng 4,5 MB | `https://github.com/vungoduyhd/vn-road-data/releases/download/datapack-latest/vn.wnpack` |
-| Chỉ phần vừa đổi, vài chục KB | `https://github.com/vungoduyhd/vn-road-data/releases/download/datapack-latest/vn.wnchanges` |
+| Chỉ phần vừa đổi, nhiều nhất 150 KB | `https://github.com/vungoduyhd/vn-road-data/releases/download/datapack-latest/vn.wnchanges` |
 
 ## Đúng tới đâu
 
@@ -27,10 +27,15 @@ sau là có ở đây. Camera phạt nguội thì sửa trong `Tools/cameras/vn_
 
 ## Kho này chạy thế nào
 
-Quy trình `datapack` chạy mỗi giờ một lần, có lúc GitHub chạy trễ. Mỗi tuần nó lấy bản trích Việt Nam của
+Quy trình `datapack` chạy mỗi giờ một lần. Mỗi tuần nó lấy bản trích Việt Nam của
 [Geofabrik](https://download.geofabrik.de/asia/vietnam.html) làm gốc, rồi mỗi giờ ghép thêm những gì cộng đồng vừa sửa trên
 OpenStreetMap. Tệp mới được kiểm từng dòng và so với tệp đang đăng: ít hơn quá 25% thì không đăng. Có bước nào không đạt thì tệp
 đang đăng được giữ nguyên, giờ sau làm tiếp.
+
+Lịch hẹn giờ của GitHub bỏ phần lớn lượt, nên mỗi lượt chạy tự gọi lượt sau: làm xong thì chờ 55 phút rồi khởi động lượt mới,
+thêm một giờ nữa thì ngó lại xem lượt đó còn chạy không. Khoảng chờ là "wait timer" của môi trường `next-hour` (Settings,
+Environments). Ai chép kho này về dùng riêng thì tạo môi trường đó trước. Lịch hẹn giờ vẫn cần: nó nối lại khi chuỗi này đứt, và
+chỉ lượt hẹn giờ hỏng thì GitHub mới gửi thư báo.
 
 | Đường dẫn | Nội dung |
 |---|---|

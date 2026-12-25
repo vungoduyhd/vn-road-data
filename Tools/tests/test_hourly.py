@@ -127,6 +127,8 @@ def _fake_osmium(command, rest):
         rest.pop(place)
         return rest.pop(place)
 
+    if command == "--version":
+        return "osmium version 1.16.0\n"
     if command == "fileinfo":
         assert option("--get") == "header.option.osmosis_replication_timestamp"
         with open(rest[0], "rb") as handle:
@@ -273,7 +275,7 @@ class GitHub(object):
             return 302, b"", "/github/storage/%d" % entry[0]
         if headers.get("Authorization") != "Bearer secret":
             return 401, b'{"message": "Bad credentials"}'
-        assert headers["X-GitHub-Api-Version"] == "2022-11-28"
+        assert headers["X-GitHub-Api-Version"] is None, "it would end one day"
         return self.trouble(method, path, lambda: self.act(
             method, path, headers, content))
 
@@ -461,7 +463,8 @@ class HourlyTestCase(PackTestCase):
             FIRST + after if number is None else number, moment)).encode()
 
     def put_hour(self, after, content=None, newest=False):
-        place = "/hour/000/004/%03d" % (FIRST - 4000 + after)
+        place = "/hour/%03d/%03d/%03d" % (
+            FIRST // 10 ** 6, (FIRST + after) // 1000, (FIRST + after) % 1000)
         self.server.files[place + ".state.txt"] = self.state_text(after)
         if content is not None:
             self.server.files[place + ".osc.gz"] = content
@@ -497,11 +500,12 @@ class HourlyTestCase(PackTestCase):
         for after in range(first, last + 1):
             self.put_hour(after, change(OsmXml()), newest=after == last)
 
-    def go(self, *arguments, now=None):
+    def go(self, *arguments, now=None, by="itself"):
         """One run. Returns (exit code, printed text)."""
         printed = io.StringIO()
         arguments = ("--work", self.path("work"), "--history",
-                     self.path("history.tsv")) + self.place + arguments
+                     self.path("history.tsv"), "--started-by",
+                     by) + self.place + arguments
         now = now or self.now
         when = mock.patch.object(hourly.time, "time", return_value=now)
         # An hour is there two minutes after its end.
@@ -605,7 +609,7 @@ class RoadsTests(HourlyTestCase):
         place = "/hour/000/004/713.osc.gz"
         whole = self.server.files[place]
         self.server.files[place] = whole[:len(whole) // 2]
-        code, text = self.go("--by-hand")
+        code, text = self.go(by="hand")
         self.assertEqual(code, 1, text)
         self.assertEqual(self.limits(), [60], "that is what the extract says")
         self.server.files[place] = whole
@@ -616,7 +620,7 @@ class RoadsTests(HourlyTestCase):
     def test_a_missing_hour_does_not_keep_the_ones_before_it(self):
         place = "/hour/000/004/713.osc.gz"
         whole = self.server.files.pop(place)
-        code, text = self.go("--by-hand")
+        code, text = self.go(by="hand")
         self.assertEqual(code, 1)
         self.assertIn("713.osc.gz: HTTP Error 404", text)
         self.assertEqual(self.limits(), [50])
@@ -672,17 +676,17 @@ class WhenToStartAnewTests(HourlyTestCase):
     def test_when_the_filters_have_changed(self):
         self.go()
         self.state(filters=["w/highway"])
-        code, text = self.go("--by-hand")
+        code, text = self.go(by="hand")
         self.assertEqual((code, self.extracts()), (0, 2), text)
 
     def test_when_the_state_is_damaged(self):
         for content in (b"", b"{}", b"[]", b"null", b'{"hour": 1}'):
-            self.go("--by-hand")
+            self.go(by="hand")
             before = self.extracts()
             with open(os.path.join(self.path("work"), "state.json"),
                       "wb") as handle:
                 handle.write(content)
-            code, text = self.go("--by-hand")
+            code, text = self.go(by="hand")
             self.assertEqual((code, self.extracts()), (0, before + 1), text)
 
     def test_not_again_and_again_when_the_folder_gets_lost(self):
@@ -691,6 +695,7 @@ class WhenToStartAnewTests(HourlyTestCase):
         code, text = self.go(now=self.now + HOUR)
         self.assertEqual((code, self.extracts()), (0, 1), text)
         self.assertIn("a moment ago", text)
+        self.assertEqual(self.go(by="schedule", now=self.now + HOUR)[0], 0)
         code, text = self.go(now=self.now + 7 * HOUR)
         self.assertEqual((code, self.extracts()), (0, 2), text)
 
@@ -705,6 +710,94 @@ class WhenToStartAnewTests(HourlyTestCase):
             self.assertEqual((code, self.extracts()), (0, times), text)
         self.assertIn("the old roads stay", text)
         self.assertEqual(self.limits(), [50, 40, 30])
+
+    def break_a_new_start_off_at(self, name):
+        """The extract is older than the roads. When its roads were kept under
+        the hour of the old ones, all edits in between would be missing."""
+        self.go()
+        self.let_hours_pass(4, 7 * 24 + 4)
+        edit = OsmXml()
+        road(edit, 12, (40, 41), speed=20, highway="residential", version=2)
+        self.put_hour(140, change(edit))
+        for days in (2, 4, 6):
+            self.go(now=self.now + days * DAY)
+        self.assertEqual((self.limits(), self.extracts()), ([50, 40, 20], 1))
+        self.put_extract(self.map_after_three_hours(), START + 130 * HOUR)
+        later = self.now + 7 * DAY + 1
+        with mock.patch.object(hourly.os, name, side_effect=OSError("no")):
+            code, text = self.go(now=later, by="schedule")
+        self.assertEqual((code, self.extracts()), (1, 2), text)
+        self.server.files["/latest.osm.pbf"] = 503      # no second attempt
+        code, text = self.go(now=later + HOUR)
+        self.assertEqual((code, self.extracts()), (0, 2), text)
+        self.assertEqual(self.limits(), [50, 40, 20])
+
+    def test_a_new_start_without_room_for_the_roads(self):
+        self.break_a_new_start_off_at("replace")
+
+    def test_a_new_start_that_cannot_tidy_up(self):
+        self.break_a_new_start_off_at("remove")
+
+    def test_small_things_come_before_the_large_file(self):
+        """Without roads every run would fetch it for nothing."""
+        def nothing(*_):
+            raise hourly.Passing("osmium-tool is not installed")
+
+        with mock.patch.object(hourly, "osmium", nothing):
+            self.assertEqual(self.go(by="hand")[0], 1)
+        self.server.files["/vietnam.poly"] = 404
+        self.assertEqual(self.go(by="hand")[0], 1)
+        self.server.files["/vietnam.poly"] = b"half of a bor"
+        code, text = self.go(by="hand")
+        self.assertIn("is not a border", text)
+        self.server.files["/vietnam.poly"] = BORDER.encode()
+        self.place = "--release", "newest"
+        self.server.github.trouble = lambda *_: (503, b"")
+        self.assertEqual(self.go(by="hand")[0], 1)
+        self.assertEqual(self.extracts(), 0)
+
+    def test_an_extract_with_a_hole(self):
+        """It has its checksum, but first all points and then two roads are not
+        in it. The next one is good, and nobody waits a week for it."""
+        self.go()
+        self.let_hours_pass(4, 16 * 24)
+        for days in (2, 4, 6):
+            self.go(now=self.now + days * DAY)
+        good, poor = self.map_after_three_hours(), OsmXml()
+        node(poor, 1, 10.5, 106.0)
+        node(poor, 2, 10.5, 106.01)
+        road(poor, 10, (1, 2), speed=50, version=2)
+        begin = self.now + 7 * DAY + 1
+        for day, reason in enumerate(("ended with 2", "too much is gone")):
+            self.put_extract(poor, START + (150 + 24 * day) * HOUR)
+            for later in (0, HOUR, 23 * HOUR):
+                code, text = self.go(now=begin + day * DAY + later)
+                self.assertEqual((code, self.extracts()), (1, 2 + day), text)
+                self.assertIn(reason, text)
+                self.assertEqual(self.limits(), [50, 40, 30])
+            node(poor, 21, 10.7, 106.1, STOP)
+        self.put_extract(good, START + 200 * HOUR)
+        for later, times in ((2 * DAY, 4), (4 * DAY, 4), (6 * DAY, 4),
+                             (8 * DAY, 4), (9 * DAY, 4), (9 * DAY + 1, 5)):
+            code, text = self.go(now=begin + later)
+            self.assertEqual((code, self.extracts()), (0, times), text)
+        self.assertEqual(self.limits(), [50, 40, 30])
+
+    def test_when_no_new_start_works_for_weeks(self):
+        """The data stays fresh all the same, but somebody has to know."""
+        self.go()
+        self.server.files["/latest.osm.pbf"] = 404
+        self.let_hours_pass(4, 23 * 24)
+        for days in range(2, 22, 2):
+            code, text = self.go(now=self.now + days * DAY, by="schedule")
+            self.assertEqual(code, 0, text)
+        edit = OsmXml()
+        road(edit, 12, (40, 41), speed=20, highway="residential", version=2)
+        self.put_hour(21 * 24 + 6, change(edit))
+        code, text = self.go(now=self.now + 22 * DAY, by="schedule")
+        self.assertEqual(code, 1, text)
+        self.assertIn("could not start anew since", text)
+        self.assertEqual(self.limits(), [50, 40, 20])
 
     def test_an_extract_that_is_too_old(self):
         """Geofabrik has stood still for a week."""
@@ -726,7 +819,7 @@ class WhenToStartAnewTests(HourlyTestCase):
         self.server.files["/vietnam-1.osm.pbf"] = blob
         self.server.files["/vietnam-1.osm.pbf.md5"] = (
             hashlib.md5(blob).hexdigest().encode())
-        code, text = self.go("--by-hand")
+        code, text = self.go(by="hand")
         self.assertEqual(code, 1)
         self.assertIn("the data state of the file is not known", text)
 
@@ -752,7 +845,7 @@ class WhenToStartAnewTests(HourlyTestCase):
 
 class SlowTests(HourlyTestCase):
     """Bytes that keep coming, but far too few of them. GitHub would end the
-    job after 45 minutes, and everything it has done would be lost."""
+    job after 55 minutes, and everything it has done would be lost."""
 
     def slow(self, path):
         self.server.files[path] = Slow(self.server.files[path], 0.5)
@@ -779,7 +872,7 @@ class SlowTests(HourlyTestCase):
         whole = self.server.files[place]
         self.slow(place)
         with mock.patch.object(hourly, "FETCH_S", 1):
-            code, text = self.go("--by-hand", now=self.now + 3 * HOUR)
+            code, text = self.go(by="hand", now=self.now + 3 * HOUR)
         self.assertEqual(code, 1)
         self.assertIn("too slow", text)
         self.assertEqual(self.limits(), [50, 40, 20], "one hour got through")
@@ -919,6 +1012,27 @@ class PublishTests(PackTestCase):
                     self.check(self.pack(1 if name == "vn.wnpack" else 0))
                     self.assertFalse(self.publish(self.pack(2)))
 
+    def test_without_the_whole_pack_the_changes_tell_what_was_in_it(self):
+        """A loss was accepted, and then vn.wnpack got lost. The pack of the
+        app is from before the loss, so it is no measure any more."""
+        first = self.pack(-30)
+        self.publish(self.pack(0, (60, 50)), first=first, accept_loss=True)
+        os.remove(os.path.join(self.path("out"), "vn.wnpack"))
+        self.assertTrue(self.publish(self.pack(1, (60, 51)), first=first))
+        self.check(self.pack(1, (60, 51)))
+
+    def test_changes_that_do_not_come_out_are_made_anew(self):
+        """Their head is right, so the base can stay."""
+        self.publish(self.pack(0))
+        self.publish(self.pack(1, (60, 50, 41)))
+        base = self.check(self.pack(1, (60, 50, 41))).base
+        good = self.out("vn.wnchanges")
+        with open(os.path.join(self.path("out"), "vn.wnchanges"),
+                  "wb") as handle:
+            handle.write(good.replace(b"W 41 2", b"W 43 2"))
+        self.assertTrue(self.publish(self.pack(2, (60, 50, 41))))
+        self.assertEqual(self.check(self.pack(1, (60, 50, 41))).base, base)
+
     def test_a_great_loss_is_not_published_unless_it_is_wanted(self):
         for first, last in ((None, self.pack(0)), (self.pack(0), None)):
             shutil.rmtree(self.path("out"), ignore_errors=True)
@@ -1000,6 +1114,21 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(list(self.github.files), ["a"])
         self.assertLess(len(count), lost, "every request was lost once")
 
+    def test_a_large_file_may_take_longer_than_an_answer(self):
+        """While a file is sent, Python counts the time of all of it."""
+        limits = {}
+        real = urllib.request.urlopen
+
+        def urlopen(request, timeout):
+            limits.setdefault(request.data is None, set()).add(timeout)
+            return real(request, timeout=timeout)
+
+        with mock.patch.object(urllib.request, "urlopen", urlopen):
+            self.place.write("a", b"1" * 20000)
+            self.place.read("a")
+        self.assertEqual(limits, {True: {60}, False: {60, 300}},
+                         "the few bytes of a new name are gone at once")
+
     def test_a_release_is_only_made_when_github_says_that_there_is_none(self):
         for status in (503, 403):
             self.github.asked.clear()
@@ -1019,11 +1148,11 @@ class ReleaseTests(unittest.TestCase):
 
 
 class TroubleTests(HourlyTestCase):
-    """What a failed run means for the mail box of the owner."""
+    """Which runs fail. For those of the schedule that is a mail."""
 
-    def codes(self, day):
+    def codes(self, day, by="schedule"):
         """Of some runs on this day. The first one is made on day 0."""
-        return [self.go(now=START + day * DAY + hour * HOUR + 700)[0]
+        return [self.go(now=START + day * DAY + hour * HOUR + 700, by=by)[0]
                 for hour in (0, 1, 2, 14)]
 
     def test_a_server_that_rests_is_no_failure(self):
@@ -1032,22 +1161,78 @@ class TroubleTests(HourlyTestCase):
         code, text = self.go(now=self.now + HOUR)
         self.assertEqual(code, 0)
         self.assertIn("::warning::not up to date", text)
-        code, _ = self.go("--by-hand", now=self.now + HOUR)
+        code, _ = self.go(by="hand", now=self.now + HOUR)
         self.assertEqual(code, 1, "somebody is looking")
 
     def test_a_long_rest_is_said_once_a_day(self):
         self.go()
         self.server.files["/hour/state.txt"] = 503
-        self.assertEqual(self.codes(1), [0, 0, 0, 0], "not even a day")
-        self.assertEqual(self.codes(2), [0, 1, 0, 0])
-        self.assertEqual(self.codes(3), [0, 1, 0, 0])
+        self.assertEqual(self.codes(1), [0, 0, 0, 1], "only then a day")
+        self.assertEqual(self.outputs(), ["line=new"] + ["roads=changed"] * 2,
+                         "the next run has to know of the mail")
+        self.assertEqual(self.codes(2), [0, 0, 0, 1])
+        self.assertEqual(self.codes(3, by="itself"), [1, 1, 1, 1])
+        self.assertEqual(self.codes(4), [1, 0, 0, 0])
+
+    def test_without_roads_nothing_is_kept_and_somebody_hears_of_it(self):
+        """An empty folder must not take the place of good roads that only
+        could not be fetched."""
+        self.server.files["/vietnam-1.osm.pbf"] = 503
+        code, text = self.go(by="schedule")
+        self.assertEqual(code, 1, text)
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_the_page_names_the_server_that_is_the_cause(self):
+        """The roads began anew, and the hours do not come. So the last word
+        is that they are too old, and that alone would help nobody."""
+        self.let_hours_pass(4, 9)
+        edit = OsmXml()
+        road(edit, 12, (40, 41), speed=20, highway="residential", version=2)
+        self.put_hour(5, change(edit))
+        self.go(now=self.now + 6 * HOUR)
+        self.assertEqual(self.limits(), [50, 40, 20])
+        self.put_extract(self.map_after_three_hours(), START + 3 * HOUR)
+        shutil.rmtree(self.path("work"))
+        for path in self.server.files:
+            if path.endswith(".osc.gz"):
+                self.server.files[path] = 503
+        code, text = self.go(by="hand", now=self.now + 6 * HOUR)
+        self.assertEqual(code, 1)
+        self.assertRegex(text, "::warning::the newest hours are missing: "
+                               "http.*osc.gz: HTTP Error 503")
+        self.assertIn("::warning::not up to date: the roads are of", text)
+
+    def test_a_file_that_github_names_but_cannot_hand_out(self):
+        """It is replaced like one that is not there."""
+        self.place = "--release", "newest"
+        self.go()
+        github = self.server.github
+        self.assertEqual(len(github.files), 3)
+        for after, name in enumerate(sorted(github.files), 4):
+            lost = "/assets/%d" % github.files[name][0]
+            github.trouble = lambda method, path, act: (
+                (404, b'{"message": "Not Found"}')
+                if method == "GET" and path.endswith(lost) else act())
+            edit = OsmXml()
+            road(edit, 12, (40, 41), speed=10 * after, version=after)
+            self.put_hour(after, change(edit), newest=True)
+            code, text = self.go(now=START + after * HOUR + 700)
+            self.assertEqual(code, 0, text)
+            read = pack_changes.Changes(github.content("vn.wnchanges"))
+            pack = read.apply(github.content(read.base.name))
+            self.assertEqual(pack, github.content("vn.wnpack"))
+            self.assertIn(b"\nW %d " % (10 * after), pack)
+
+    def test_a_bug_leaves_its_place_in_the_log(self):
+        with mock.patch.object(hourly.Roads, "build", side_effect=ValueError):
+            self.assertIn("Traceback", self.go()[1])
 
     def test_openstreetmap_has_no_new_hours(self):
         """Its server answers, always the same."""
         self.go()
-        self.assertEqual(self.codes(1), [0, 0, 0, 0])
-        self.assertEqual(self.codes(2), [0, 1, 0, 0])
-        self.let_hours_pass(4, 60)
+        self.assertEqual(self.codes(1), [0, 0, 0, 1])
+        self.assertEqual(self.codes(2, by="itself"), [1, 1, 1, 1])
+        self.let_hours_pass(4, 90)
         self.assertEqual(self.codes(3), [0, 0, 0, 0])
 
     def test_nothing_can_be_published(self):
@@ -1061,17 +1246,32 @@ class TroubleTests(HourlyTestCase):
         well = self.server.github.trouble
         self.server.github.trouble = lambda method, path, act: (
             (403, b"") if method == "POST" else act())
-        self.assertEqual(self.codes(1), [0, 0, 0, 0])
-        self.assertEqual(self.codes(2), [0, 1, 0, 0])
+        self.assertEqual(self.codes(1), [0, 0, 0, 1])
+        self.assertEqual(self.codes(2), [0, 0, 0, 1])
         self.server.github.trouble = well
-        self.assertEqual(self.go("--by-hand", now=START + 63 * HOUR)[0], 0)
+        self.assertEqual(self.go(by="hand", now=START + 63 * HOUR)[0], 0)
         self.assertIn(b"W 20 ", self.server.github.content("vn.wnpack"))
 
     def test_a_real_trouble_is_said_once_a_day(self):
         self.go()
-        for problem in (hourly.Trouble("x"), ValueError("x")):
-            with mock.patch.object(hourly.Roads, "build", side_effect=problem):
-                self.assertEqual(self.codes(1), [0, 1, 0, 0])
+        for day, problem in ((1, hourly.Trouble), (3, ValueError)):
+            with mock.patch.object(hourly.Roads, "build",
+                                   side_effect=problem("##[error]x")):
+                self.assertEqual(self.codes(day), [1, 0, 0, 0])
+                self.assertEqual(self.codes(day, by="itself"), [1, 1, 1, 1])
+                code, text = self.go(by="hand")
+                self.assertEqual(code, 1)
+                self.assertIn("::warning::not up to date: # #[error]x", text)
+                self.assertNotIn("##[", text)
+
+    def test_a_server_cannot_give_orders(self):
+        """GitHub's runner obeys a line that begins with two colons."""
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            hourly.warn("503\r::set-output name=roads::changed\n::error::x "
+                        "##[error]y##[error]z")
+        self.assertEqual(
+            printed.getvalue(), "::warning::503 ::set-output "
+            "name=roads::changed ::error::x # #[error]y# #[error]z\n")
 
     def test_the_hours_are_kept_when_the_pack_cannot_be_made(self):
         with mock.patch.object(hourly.Roads, "build",
@@ -1090,7 +1290,7 @@ class TroubleTests(HourlyTestCase):
         before = self.published("vn.wnchanges")
         os.remove(os.path.join(self.path("out"), "vn.wnchanges"))
         self.server.files["/hour/state.txt"] = 503
-        code, _ = self.go("--by-hand", now=self.now + HOUR)
+        code, _ = self.go(by="hand", now=self.now + HOUR)
         self.assertEqual(code, 1)
         self.assertEqual(self.published("vn.wnchanges"), before)
 
@@ -1101,11 +1301,11 @@ class TroubleTests(HourlyTestCase):
             road(gone, way, (3, 4), version=9)
         self.put_hour(4, change(None, gone), newest=True)
         later = self.now + HOUR
-        code, text = self.go("--by-hand", now=later)
+        code, text = self.go(by="hand", now=later)
         self.assertEqual(code, 1)
         self.assertIn("too much is gone since", text)
         self.assertEqual(self.limits(), [50, 40, 30])
-        code, text = self.go("--by-hand", "--accept-loss", now=later)
+        code, text = self.go("--accept-loss", now=later, by="hand")
         self.assertEqual(code, 0, text)
         self.assertEqual(self.limits(), [50])
         code, text = self.go(now=later + HOUR)
@@ -1133,14 +1333,14 @@ class TroubleTests(HourlyTestCase):
 
         write_test("assert False, 'broken tool'")
         with tools("one"):
-            code, text = self.go("--by-hand", "--tests", folder)
+            code, text = self.go("--tests", folder, by="hand")
         self.assertEqual(code, 1)
         self.assertIn("broken tool", text)
         self.assertFalse(os.path.exists(self.path("out")))
         write_test("pass")
         for digest, times in (("one", 1), ("one", 0), ("two", 1)):
             with tools(digest):
-                code, text = self.go("--by-hand", "--tests", folder)
+                code, text = self.go("--tests", folder, by="hand")
             self.assertEqual((code, text.count("Ran 1 test")), (0, times),
                              text)
 
@@ -1185,7 +1385,7 @@ class TroubleTests(HourlyTestCase):
         with mock.patch.object(hourly, "osmium", OSMIUM), \
                 mock.patch.object(hourly.subprocess, "run",
                                   side_effect=FileNotFoundError):
-            code, text = self.go("--by-hand")
+            code, text = self.go(by="hand")
         self.assertEqual(code, 1)
         self.assertIn("osmium-tool is not installed", text)
 
@@ -1374,7 +1574,7 @@ class ManyHoursTests(HourlyTestCase):
     def one_run_of_the_first_day(self):
         if not hasattr(self, "hour"):
             self.hour = 3
-            code, text = self.go("--by-hand")
+            code, text = self.go(by="hand")
             self.phone = Phone(self.github, self.github.content("vn.wnpack"))
             return code, text
         self.hour += 1

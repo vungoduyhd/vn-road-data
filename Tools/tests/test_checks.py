@@ -375,14 +375,19 @@ class ArgumentTests(PackTestCase):
                              "--osm-timestamp", stamp())
         self.assert_rejected("complete build", "--only", "ways", "--out", "x",
                              "--compare-with", "old.wnpack")
-        self.assert_rejected("partial pack", "--only", "points")
+        self.assert_rejected("name the pack file")
         for date in ("2026-2-3", "24.12.2026", "2026-02-30"):
             self.assert_rejected("--date", "--date", date)
 
-    def test_the_default_output_is_the_pack_of_the_app(self):
-        self.assertEqual(builder.parse_args([]).out, os.path.normpath(
-            os.path.join(os.path.dirname(os.path.abspath(builder.__file__)),
-                         "../iOSApp/Resources/DataPacks/vn.wnpack")))
+    def test_nobody_gives_orders_through_the_map(self):
+        """GitHub's runner obeys ##[...] anywhere in what a job prints."""
+        osm = small_map()
+        osm.road(77, [(12.0, 106.0), (12.0, 106.1)],
+                 {"highway": "primary", "maxspeed": "##[set-env name=x;]y"})
+        code, text = self.build(osm)
+        self.assertEqual(code, 0, text)
+        self.assertIn("# #[set-env name=x;]y", text)
+        self.assertNotIn("##[", text)
 
     def test_a_file_needs_no_cache_and_no_server(self):
         original = builder.Overpass

@@ -3,7 +3,7 @@
 
     python3 hourly.py --work DIR (--release NAME | --to DIR)
                       [--first PACK] [--history FILE] [--tests DIR]
-                      [--by-hand [--accept-loss]]
+                      [--started-by hand|schedule|itself] [--accept-loss]
 
 One run does this:
 
@@ -13,15 +13,17 @@ One run does this:
    points that the pack takes from the map. The first run makes that file from
    the extract of Vietnam that Geofabrik publishes every day (about 340 MB),
    and once a week it starts from there again, so that no small loss can add
-   up. In between OpenStreetMap itself says what was changed: one file for
+   up. When no pack comes out of it, the next extract gets its turn a day
+   later. In between OpenStreetMap itself says what was changed: one file for
    every hour with the edits of the whole world (2 to 6 MB). osmium-tool adds
    them and cuts the result along the border that the extract has.
 3. The pack. build_vn_pack.py makes it from the roads and checks it. It must
-   not have lost over 25 percent of anything, compared with the published one.
-   When such a loss is real, one run by hand with --accept-loss publishes it
-   all the same.
+   not have lost over 25 percent of the points, of the roads or of any kind of
+   point that there are at least 40 of, compared with the published one. When
+   such a loss is real, one run by hand with --accept-loss publishes it all
+   the same.
 4. The publication, only when a point or a road differs from what is there:
-     vn.wnchanges          what is new since the base, a few kilobytes, see
+     vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
      vn-<data time>.wnpack the base: the whole pack as it was at that time
      vn.wnpack             the whole pack as it is now
@@ -31,10 +33,16 @@ One run does this:
    names, the one that the app brings along.
 
 When something goes wrong, what is published stays as it is, and the next run
-takes up all hours that are missing. A failed run on a schedule sends a mail to
-whoever owns the repository. A server that rests for a night would send one
-every hour, so such a run only counts as failed once a day, and a server gets a
-day to come back (see exit_code).
+takes up all hours that are missing. (Only when GitHub fails between the last
+two requests for a file, its address leads nowhere until the next run.)
+
+A run by hand counts as failed at every trouble: somebody is looking. The
+others do not when a server rests, it gets a day to come back. GitHub sends
+the owner of the repository a mail about failed runs of the schedule, so these
+fail once a day at most (see exit_code). About runs that another run has
+started it sends none. The same goes for data that is fresh while no new start
+has worked for three weeks. All that is kept in the folder with the roads.
+While that is lost and no new start works, every run of the schedule fails.
 
 Python 3.12, standard library only, and osmium-tool. With --release the token
 of the job has to be in GITHUB_TOKEN.
@@ -64,11 +72,13 @@ BORDER = "https://download.geofabrik.de/asia/vietnam.poly"
 
 RETRY_WAITS_S = (0, 15, 60)      # before each attempt to reach a server
 TIMEOUT_S = 60                   # without a single byte
+SEND_S = 5 * 60                  # for all of a large file that is sent
 LONGEST_S = 15 * 60              # for one file, however slowly it comes
 FETCH_S = 25 * 60                # for all of a run: GitHub ends it after 55
 TESTS_S = 10 * 60
 EXTRACT_EVERY_S = 7 * 86400      # then the roads start from a new extract
 RETRY_EXTRACT_S = 86400          # when that failed
+LAST_START_S = 21 * 86400        # when nothing helps, somebody has to know
 MIN_EXTRACT_GAP_S = 6 * 3600     # also when the folder with the roads is lost
 MAX_HOURS_BEHIND = 72            # as many hours weigh as much as an extract
 HOURS_AT_ONCE = 12               # osmium holds what it adds in its memory
@@ -82,8 +92,8 @@ SAME_HOUR_S = 60                 # see newer_than
 COMING = "new-"                  # so a file is called until it has arrived
 
 HISTORY_STEP_S = 8 * 86400       # when no new start has made a line
-MAIL_HOUR_UTC = 1                # 08 o'clock in Vietnam
 PATIENCE_S = 86400               # with servers that do not answer
+MAIL_EVERY_S = 86400
 
 
 class Trouble(Exception):
@@ -96,6 +106,10 @@ class Passing(Trouble):
 
 class Missing(Passing):
     """The server says that it has nothing at this address."""
+
+
+class Refused(Trouble):
+    """The roads make no pack that could be published."""
 
 
 log = builder.log
@@ -119,13 +133,16 @@ def fetch(address, path=None, until=None):
 def ask(request, path=None, until=None, waits=None):
     """What the server answers to a request, see fetch."""
     until = until or time.monotonic() + LONGEST_S
+    # What is sent has to be gone within this time, Python sees no pauses there.
+    is_large = len(request.data or b"") > 10000
+    timeout = SEND_S if is_large else TIMEOUT_S
     problem = "there was no time left for it"
     for wait in RETRY_WAITS_S if waits is None else waits:
         time.sleep(wait)
         if time.monotonic() >= until:
             break
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_S) as answer:
+            with urllib.request.urlopen(request, timeout=timeout) as answer:
                 return _read(answer, path, until), answer.geturl()
         except urllib.error.HTTPError as error:
             problem = _reason_of(error)
@@ -272,6 +289,7 @@ class Roads(object):
         self.started = 0        # when it last began with an extract
         self.tried = 0          # when that failed the last time
         self.published = 0      # the end of the last hour that is published
+        self.told = 0           # when a run of the schedule failed last
         self.tested = None      # the tools that have passed their tests
         self.behind = None      # why the newest hours are not in it
         self.is_changed = False     # the next run needs what is here now
@@ -279,6 +297,7 @@ class Roads(object):
             with open(self._state, encoding="ascii") as handle:
                 state = json.load(handle)
             self.published, self.tested = state["published"], state["tested"]
+            self.told = state.get("told", 0)
             if (state["filters"] == builder.osmium_road_filters()
                     and os.path.exists(self.file)
                     and os.path.exists(self.border)):
@@ -301,6 +320,7 @@ class Roads(object):
             json.dump({"hour": self.hour.number, "time": self.hour.time,
                        "started": self.started, "tried": self.tried,
                        "published": self.published, "tested": self.tested,
+                       "told": self.told,
                        "filters": builder.osmium_road_filters()}, handle,
                       indent=1)
         self.is_changed = True
@@ -312,10 +332,17 @@ class Roads(object):
         osmium("tags-filter", "--overwrite", "--expressions", expressions,
                "-o", target, source)
 
-    def _keep(self, source):
+    def _replace(self, source, hour, started, tried):
+        """Takes the roads out of this file. The state must never speak of
+        another file than the one that is there: the hours between the two
+        would be missing for good. So nothing stands between the last lines,
+        and when one of them fails, there is no hour that could be saved."""
         kept = self._path("kept.osm.pbf")
         self._pick(source, kept, builder.osmium_road_filters())
+        self.hour = None
         os.replace(kept, self.file)
+        self.hour, self.started, self.tried = hour, started, tried
+        self._save()
 
     def test_the_tools(self, folder):
         """Unless they are the ones that passed the last time."""
@@ -350,6 +377,9 @@ class Roads(object):
             if now - self.hour.time >= PATIENCE_S:
                 raise Passing("OpenStreetMap has no hour after %s" % text_of(
                     self.hour.time))
+            if now - self.started >= LAST_START_S:
+                raise Passing("the roads could not start anew since %s" %
+                              text_of(self.started))
         except Trouble as problem:
             if self.hour is None:
                 raise
@@ -376,6 +406,12 @@ class Roads(object):
             return False
 
     def _start_anew(self, newest, now):
+        # What is small comes first, so that the large file is not fetched for
+        # nothing again and again.
+        osmium("--version")
+        border = fetch(BORDER)[0]
+        if not border.rstrip().endswith(b"END"):
+            raise Passing("%s is not a border" % BORDER)
         extract = self._path("vietnam.osm.pbf")
         md5, address = fetch(EXTRACT, extract)
         # The address leads to a file with the date in its name. The checksum
@@ -383,9 +419,6 @@ class Roads(object):
         wanted = fetch(address + ".md5")[0].split()[:1]
         if wanted != [md5.encode("ascii")]:
             raise Passing("%s does not have its checksum" % address)
-        border = fetch(BORDER)[0]
-        if not border.rstrip().endswith(b"END"):
-            raise Passing("%s is not a border" % BORDER)
         said = osmium("fileinfo", "--get",
                       "header.option.osmosis_replication_timestamp", extract)
         moment = builder.timestamp_seconds(builder.check_data_state(said))
@@ -395,12 +428,10 @@ class Roads(object):
             raise Passing("%s is of %s, too long ago" % (address,
                                                          text_of(moment)))
         log("start with %s, data of %s" % (address, text_of(moment)))
-        self._keep(extract)
-        os.remove(extract)
         with open(self.border, "wb") as handle:
             handle.write(border)
-        self.hour, self.started, self.tried = hour, int(now), 0
-        self._save()
+        self._replace(extract, hour, int(now), 0)
+        os.remove(extract)
 
     def _add_hours(self, newest, until):
         problem = None
@@ -427,11 +458,9 @@ class Roads(object):
         osmium("apply-changes", "--overwrite", "-o", world, self.file, *files)
         osmium("extract", "--overwrite", "--strategy", "complete_ways",
                "--polygon", self.border, "-o", cut, world)
-        self._keep(cut)
+        self._replace(cut, hour, self.started, self.tried)
         for path in files + [world, cut]:
             os.remove(path)
-        self.hour = hour
-        self._save()
         log("added %d hours, up to %s" % (len(files), text_of(hour.time)))
 
     def build(self):
@@ -441,7 +470,7 @@ class Roads(object):
         code = builder.main(["--osm-file", picked, "--osm-timestamp",
                              text_of(self.hour.time), "--out", pack])
         if code != 0:
-            raise Trouble("build_vn_pack.py ended with %d, see above" % code)
+            raise Refused("build_vn_pack.py ended with %d, see above" % code)
         with open(pack, "rb") as handle:
             return handle.read()
 
@@ -451,6 +480,19 @@ class Roads(object):
             raise self.behind
         self.published = self.hour.time
         self._save()
+
+    def doubt(self):
+        """No pack came out. Perhaps the extract has a hole, so the next one is
+        due a day after it and not a week."""
+        if self.tried < self.started:
+            self.tried = self.started
+            self.started -= EXTRACT_EVERY_S + 1
+            self._save()
+
+    def remember_the_mail(self, now):
+        self.told = int(now)
+        if self.hour is not None:
+            self._save()
 
     def tidy(self):
         shutil.rmtree(self.temp, ignore_errors=True)
@@ -508,10 +550,12 @@ class Release(object):
 
     def _ask(self, method, address, content=None, kind="application/json",
              accept="application/vnd.github+json"):
+        # No version of the interface is named. GitHub takes the oldest one
+        # then, and any that is named here would end some day.
         request = urllib.request.Request(
             address, content, method=method, headers={
                 "User-Agent": builder.USER_AGENT, "Accept": accept,
-                "Content-Type": kind, "X-GitHub-Api-Version": "2022-11-28"})
+                "Content-Type": kind})
         # The address of a file leads on to a storage. The token is not for it.
         request.add_unredirected_header("Authorization",
                                         "Bearer " + self.token)
@@ -614,11 +658,11 @@ def published_pack(place, names):
     """None when it is missing or damaged."""
     if PACK not in names:
         return None
-    pack = place.read(PACK)
     try:
+        pack = place.read(PACK)
         builder.pack_counts(pack)
         time_of(pack)
-    except ValueError as problem:
+    except (Missing, ValueError) as problem:
         warn("the published pack is replaced: %s" % problem)
         return None
     return pack
@@ -631,26 +675,29 @@ def publish(pack, place, first=None, accept_loss=False):
     """
     names = place.names()
     published = published_pack(place, names)
-    last = published or first
-    if last and not accept_loss:
-        lost = builder.shrink_problems(builder.pack_counts(last),
-                                       builder.pack_counts(pack))
-        if lost:
-            raise Trouble("too much is gone since %s: %s" % (
-                pack_changes.timestamp_of(last), "; ".join(lost)))
-    old = base = None
+    old = base = changed = None
     try:
         if CHANGES in names:
             old = pack_changes.Changes(place.read(CHANGES))
             if old.base.name in names:
-                base = place.read(old.base.name)
-                if not old.base.fits(base):
-                    base = None
-    except pack_changes.ChangesError as problem:
+                blob = place.read(old.base.name)
+                if old.base.fits(blob):
+                    base = blob
+                    changed = old.apply(base)
+    except (Missing, pack_changes.ChangesError) as problem:
         warn("the published changes are replaced: %s" % problem)
 
+    # Without the whole pack, the changes still tell what was in it.
+    last = published or changed or first
+    if last and not accept_loss:
+        lost = builder.shrink_problems(builder.pack_counts(last),
+                                       builder.pack_counts(pack))
+        if lost:
+            raise Refused("too much is gone since %s: %s" % (
+                pack_changes.timestamp_of(last), "; ".join(lost)))
+
     if published and content_of(published) == content_of(pack):
-        if base is not None and old.pack.fits(published):
+        if changed is not None and old.pack.fits(published):
             log("nothing new since %s" % pack_changes.timestamp_of(published))
             return False
         pack = published        # only the way to it is damaged
@@ -689,8 +736,9 @@ def publish(pack, place, first=None, accept_loss=False):
 # --------------------------------------------------------------------------
 
 def warn(text):
-    """A line that GitHub shows on the page of the run."""
-    log("::warning::" + str(text).replace("\n", " "))
+    """A line that GitHub shows on the page of the run. It is a single one,
+    whatever a server has answered: the next one could be a command."""
+    log("::warning::" + " ".join(str(text).split()))
 
 
 def tell_the_job(name, value):
@@ -729,35 +777,39 @@ def add_to_history(history, now, pack):
             counts["ways"]))
 
 
-def exit_code(problem, published, now, by_hand):
-    """0 for a trouble that nobody has to know of, see the module docstring.
-
-    `published` is the end of the last hour that got through completely.
-    """
-    if by_hand:
+def exit_code(problem, roads, now, started_by):
+    """0 for a trouble that nobody has to know of, see the module docstring."""
+    if started_by == "hand":
         return 1
-    if time.gmtime(now).tm_hour != MAIL_HOUR_UTC:
+    if isinstance(problem, Passing) and now - roads.published < PATIENCE_S:
         return 0
-    if isinstance(problem, Passing) and now - published < PATIENCE_S:
-        return 0
+    if started_by == "schedule":
+        if now - roads.told < MAIL_EVERY_S:
+            return 0
+        roads.remember_the_mail(now)
     return 1
 
 
 def run(args, now):
     roads = Roads(args.work)
-    since_line = now - last_line_of(args.history)
+    last_line = last_line_of(args.history)
+    since_line = now - last_line
+    if not roads.published:         # the folder got lost
+        roads.published = last_line
     try:
+        place = Release(args.release) if args.release else Folder(args.to)
         if args.tests:
             roads.test_the_tools(args.tests)
-        is_new = roads.update(
-            now, args.by_hand or since_line >= MIN_EXTRACT_GAP_S)
+        if roads.hour is None:
+            place.names()       # before an extract is fetched for nothing
+        is_new = roads.update(now, args.started_by == "hand"
+                              or since_line >= MIN_EXTRACT_GAP_S)
         first = None
         if args.first:
             with open(args.first, "rb") as handle:
                 first = handle.read()
         pack = roads.build()
-        publish(pack, Release(args.release) if args.release
-                else Folder(args.to), first, args.accept_loss)
+        publish(pack, place, first, args.accept_loss)
         if args.history and (is_new or since_line >= HISTORY_STEP_S):
             add_to_history(args.history, now, pack)
             tell_the_job("line", "new")
@@ -765,9 +817,13 @@ def run(args, now):
         return 0
     except Exception as problem:
         if not isinstance(problem, Trouble):
-            traceback.print_exc()
+            log(traceback.format_exc())
+        if isinstance(problem, Refused):
+            roads.doubt()
+        if roads.behind not in (None, problem):
+            warn("the newest hours are missing: %s" % roads.behind)
         warn("not up to date: %s" % problem)
-        return exit_code(problem, roads.published, now, args.by_hand)
+        return exit_code(problem, roads, now, args.started_by)
     finally:
         roads.tidy()
         if roads.is_changed:
@@ -791,13 +847,14 @@ def main(argv=None):
                         help="gets a line every week")
     parser.add_argument("--tests", metavar="DIR",
                         help="the tests that a changed tool has to pass first")
-    parser.add_argument("--by-hand", action="store_true",
-                        help="somebody looks at the result: every trouble is "
-                             "a failure")
+    parser.add_argument("--started-by", default="hand",
+                        choices=("hand", "schedule", "itself"),
+                        help="decides which trouble is a failure, see the "
+                             "head of the file (default: hand)")
     parser.add_argument("--accept-loss", action="store_true",
                         help="publish also when over 25 percent are gone")
     args = parser.parse_args(argv)
-    if args.accept_loss and not args.by_hand:
+    if args.accept_loss and args.started_by != "hand":
         parser.error("--accept-loss is for a run by hand")
     return run(args, time.time())
 
