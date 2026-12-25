@@ -589,7 +589,12 @@ class Release(object):
     def names(self):
         self._look()
         for name, asset in list(self.files.items()):
-            if name.startswith(COMING) or asset["state"] != "uploaded":
+            wanted = name[len(COMING):]
+            if (name.startswith(COMING) and wanted not in self.files
+                    and asset["state"] == "uploaded"):
+                self._rename(asset, wanted)     # only that was left to do
+                del self.files[name]
+            elif name.startswith(COMING) or asset["state"] != "uploaded":
                 self.remove(name)       # of a run that broke off
         return set(self.files)
 
@@ -621,6 +626,9 @@ class Release(object):
             raise Passing("%s has not arrived" % name)
         if name in self.files:
             self.remove(name)
+        self._rename(asset, name)
+
+    def _rename(self, asset, name):
         self._ask("PATCH", asset["url"],
                   json.dumps({"name": name}).encode("ascii"))
         self.files[name] = asset
@@ -805,6 +813,7 @@ def run(args, now):
     since_line = now - last_line
     if not roads.published:         # the folder got lost
         roads.published = last_line
+    was_at_work = now - roads.published < PATIENCE_S
     try:
         place = Release(args.release) if args.release else Folder(args.to)
         if args.tests:
@@ -818,12 +827,16 @@ def run(args, now):
             with open(args.first, "rb") as handle:
                 first = handle.read()
         pack = roads.build()
+        if args.started_by == "schedule" and not was_at_work:
+            # The folder may get lost every time. The published data tell, too.
+            before = published_pack(place, place.names())
+            was_at_work = bool(before) and now - time_of(before) < PATIENCE_S
         publish(pack, place, first, args.accept_loss)
         if args.history and (is_new or since_line >= HISTORY_STEP_S):
             add_to_history(args.history, now, pack)
             tell_the_job("line", "new")
         roads.end_well()
-        if (args.started_by == "schedule" and last_line
+        if (args.started_by == "schedule" and last_line and was_at_work
                 and since_line >= HISTORY_STEP_S + PATIENCE_S):
             raise Trouble("no line could be pushed since %s" %
                           text_of(last_line))

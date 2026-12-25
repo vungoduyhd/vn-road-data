@@ -703,12 +703,17 @@ class WhenToStartAnewTests(HourlyTestCase):
         """And the next attempt waits a day: it is a large file."""
         self.go()
         self.let_hours_pass(4, 10 * 24)
-        self.server.files["/vietnam-1.osm.pbf.md5"] = b"0" * 32 + b"  x\n"
-        for later, times in ((0, 2), (HOUR, 2), (23 * HOUR, 2),
-                             (25 * HOUR, 3)):
+        # It is fresh, so its checksum is all that speaks against it.
+        self.put_extract(self.map_after_three_hours(), START + 7 * DAY)
+        for later, times, checksum in (
+                (0, 2, b"0" * 32 + b"  x\n"), (HOUR, 2, None),
+                (23 * HOUR, 2, None), (25 * HOUR, 3, 503)):
+            if checksum:
+                self.server.files["/vietnam-1.osm.pbf.md5"] = checksum
             code, text = self.go(now=self.now + 8 * DAY + later)
             self.assertEqual((code, self.extracts()), (0, times), text)
-        self.assertIn("the old roads stay", text)
+            if checksum:
+                self.assertIn("the old roads stay", text)
         self.assertEqual(self.limits(), [50, 40, 30])
 
     def break_a_new_start_off_at(self, name):
@@ -1065,6 +1070,9 @@ class PublishTests(PackTestCase):
             with mock.patch.object(hourly.Folder, "write", only_small), \
                     self.assertRaises(hourly.Passing):
                 self.publish(self.pack(1, ahead), accept_loss=True)
+            if len(ahead) == 3:
+                with self.assertRaises(hourly.Refused):
+                    self.publish(self.pack(2, (60, 50)))
             with self.subTest(ahead=ahead, then=then):
                 pack = self.pack(*then)
                 self.assertTrue(self.publish(pack))
@@ -1145,6 +1153,15 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(place.names(), {"a"})
         self.assertEqual(sorted(self.github.files), ["a"])
         place.write("a", b"new")
+        self.assertEqual(self.github.content("a"), b"new")
+
+    def test_a_run_that_was_cut_off_before_its_last_request(self):
+        """The old file is gone, and the new one only lacks its name."""
+        self.place.write("a", b"new")
+        self.github.files["new-a"] = self.github.files.pop("a")
+        place = hourly.Release("newest")
+        self.assertEqual(place.names(), {"a"})
+        self.assertEqual(place.read("a"), b"new")
         self.assertEqual(self.github.content("a"), b"new")
 
     def test_an_answer_that_gets_lost(self):
@@ -1437,7 +1454,7 @@ class TroubleTests(HourlyTestCase):
         """The data stays fresh, but in the end GitHub would switch the
         schedule off. So somebody hears of it, once a day."""
         self.go()
-        self.let_hours_pass(4, 10 * 24 + 20)
+        self.let_hours_pass(4, 13 * 24)
         for days in (2, 4, 6):
             self.go(now=self.now + days * DAY)
         pushed = self.read("history.tsv")
@@ -1452,6 +1469,24 @@ class TroubleTests(HourlyTestCase):
                     handle.write(pushed)
         self.assertIn("no line could be pushed since 2026-12-25", text)
         self.assertEqual(self.go(now=self.now + 10.7 * DAY)[0], 0)
+        code, text = self.go(now=self.now + 12.5 * DAY, by="schedule")
+        self.assertEqual(code, 0, "it was switched off, nobody tried: " + text)
+
+    def test_a_line_that_cannot_be_pushed_while_the_folder_gets_lost(self):
+        """Then only the published data tell that somebody was at work."""
+        self.go()
+        pushed = self.read("history.tsv")
+        self.let_hours_pass(4, 13 * 24)
+        for days, expected in ((8.5, 0), (9, 1), (9.5, 1), (12, 0)):
+            osm = self.map_after_three_hours()      # somebody edits all day
+            road(osm, 13, (1, 3), speed=int(days * 10))
+            self.put_extract(osm, START + int((days - 0.5) * DAY))
+            shutil.rmtree(self.path("work"))
+            with open(self.path("history.tsv"), "wb") as handle:
+                handle.write(pushed)
+            code, text = self.go(now=self.now + days * DAY, by="schedule")
+            self.assertEqual(code, expected, text)
+            self.assertIn(b"\n", self.read("history.tsv")[len(pushed):])
 
     def test_without_osmium_there_is_a_plain_word(self):
         with mock.patch.object(hourly, "osmium", OSMIUM), \
