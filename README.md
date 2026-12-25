@@ -29,8 +29,8 @@ sau là có ở đây. Camera phạt nguội thì sửa trong `Tools/cameras/vn_
 
 Quy trình `datapack` chạy mỗi giờ một lần. Mỗi tuần nó lấy bản trích Việt Nam của
 [Geofabrik](https://download.geofabrik.de/asia/vietnam.html) làm gốc, rồi mỗi giờ ghép thêm những gì cộng đồng vừa sửa trên
-OpenStreetMap. Tệp mới được kiểm từng dòng và so với tệp đang đăng: ít hơn quá 25% thì không đăng. Có bước nào không đạt thì tệp
-đang đăng được giữ nguyên, giờ sau làm tiếp.
+OpenStreetMap. Tệp mới được kiểm từng dòng và so với tệp đang đăng: số điểm, số điểm của một loại hoặc số đoạn đường ít hơn quá
+25% thì không đăng. Có bước nào không đạt thì tệp đang đăng được giữ nguyên, giờ sau làm tiếp.
 
 Lịch hẹn giờ của GitHub bỏ phần lớn lượt, nên mỗi lượt chạy tự gọi lượt sau: làm xong thì chờ 55 phút rồi khởi động lượt mới,
 thêm một giờ nữa thì ngó lại xem lượt đó còn chạy không. Khoảng chờ là "wait timer" của môi trường `next-hour` (Settings,

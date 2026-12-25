@@ -41,8 +41,9 @@ others do not when a server rests, it gets a day to come back. GitHub sends
 the owner of the repository a mail about failed runs of the schedule, so these
 fail once a day at most (see exit_code). About runs that another run has
 started it sends none. The same goes for data that is fresh while no new start
-has worked for three weeks. All that is kept in the folder with the roads.
-While that is lost and no new start works, every run of the schedule fails.
+has worked for three weeks, or while no line of the history could be pushed for
+nine days. All that is kept in the folder with the roads. While that is lost and
+no new start works, every run of the schedule fails.
 
 Python 3.12, standard library only, and osmium-tool. With --release the token
 of the job has to be in GITHUB_TOKEN.
@@ -416,9 +417,15 @@ class Roads(object):
         md5, address = fetch(EXTRACT, extract)
         # The address leads to a file with the date in its name. The checksum
         # beside "latest" is renewed at a moment of its own.
-        wanted = fetch(address + ".md5")[0].split()[:1]
-        if wanted != [md5.encode("ascii")]:
-            raise Passing("%s does not have its checksum" % address)
+        try:
+            wanted = fetch(address + ".md5")[0].split()[:1]
+        except Missing as problem:
+            # All bytes have arrived, and osmium checks every block of them. To
+            # wait for it would mean to fetch the large file again every hour.
+            warn("the extract has no checksum: %s" % problem)
+        else:
+            if wanted != [md5.encode("ascii")]:
+                raise Passing("%s does not have its checksum" % address)
         said = osmium("fileinfo", "--get",
                       "header.option.osmosis_replication_timestamp", extract)
         moment = builder.timestamp_seconds(builder.check_data_state(said))
@@ -687,8 +694,10 @@ def publish(pack, place, first=None, accept_loss=False):
     except (Missing, pack_changes.ChangesError) as problem:
         warn("the published changes are replaced: %s" % problem)
 
-    # Without the whole pack, the changes still tell what was in it.
-    last = published or changed or first
+    # The apps go by the changes, and those are written before the whole pack.
+    # When that one did not arrive, they are ahead of it.
+    known = max(filter(None, (changed, published)), key=time_of, default=None)
+    last = known or first
     if last and not accept_loss:
         lost = builder.shrink_problems(builder.pack_counts(last),
                                        builder.pack_counts(pack))
@@ -696,13 +705,13 @@ def publish(pack, place, first=None, accept_loss=False):
             raise Refused("too much is gone since %s: %s" % (
                 pack_changes.timestamp_of(last), "; ".join(lost)))
 
-    if published and content_of(published) == content_of(pack):
-        if changed is not None and old.pack.fits(published):
-            log("nothing new since %s" % pack_changes.timestamp_of(published))
+    if known and content_of(known) == content_of(pack):
+        if changed == published:
+            log("nothing new since %s" % pack_changes.timestamp_of(known))
             return False
-        pack = published        # only the way to it is damaged
-    elif published:
-        pack = newer_than(published, pack)
+        pack = known            # only one of the files around it is damaged
+    elif known:
+        pack = newer_than(known, pack)
 
     text = None
     if base is not None:
@@ -814,6 +823,10 @@ def run(args, now):
             add_to_history(args.history, now, pack)
             tell_the_job("line", "new")
         roads.end_well()
+        if (args.started_by == "schedule" and last_line
+                and since_line >= HISTORY_STEP_S + PATIENCE_S):
+            raise Trouble("no line could be pushed since %s" %
+                          text_of(last_line))
         return 0
     except Exception as problem:
         if not isinstance(problem, Trouble):

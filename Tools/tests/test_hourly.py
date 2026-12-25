@@ -738,6 +738,30 @@ class WhenToStartAnewTests(HourlyTestCase):
     def test_a_new_start_that_cannot_tidy_up(self):
         self.break_a_new_start_off_at("remove")
 
+    def test_an_hour_without_room_for_the_roads(self):
+        """The state must not name an hour that is not in the file."""
+        self.go()
+        edit = OsmXml()
+        road(edit, 12, (40, 41), speed=20, highway="residential", version=2)
+        self.put_hour(4, change(edit), newest=True)
+        with mock.patch.object(hourly.os, "replace", side_effect=OSError("no")):
+            code, text = self.go(now=self.now + HOUR, by="schedule")
+        self.assertEqual(code, 1, text)
+        code, text = self.go(now=self.now + HOUR + 60)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.limits(), [50, 40, 20])
+
+    def test_an_extract_without_its_checksum(self):
+        """The folder is new or lost. To insist on that small file would mean
+        to fetch the large one again every hour."""
+        del self.server.files["/vietnam-1.osm.pbf.md5"]
+        code, text = self.go()
+        self.assertEqual(code, 0, text)
+        self.assertIn("::warning::the extract has no checksum", text)
+        self.assertEqual(self.go()[0], 0)
+        self.assertEqual(self.extracts(), 1)
+        self.assertEqual(self.limits(), [50, 40, 30])
+
     def test_small_things_come_before_the_large_file(self):
         """Without roads every run would fetch it for nothing."""
         def nothing(*_):
@@ -1008,8 +1032,8 @@ class PublishTests(PackTestCase):
                         handle.write(content)
                 with self.subTest(name, content=content):
                     self.assertTrue(self.publish(self.pack(1)))
-                    # A good pack stays, only the way to it is made anew.
-                    self.check(self.pack(1 if name == "vn.wnpack" else 0))
+                    # What the phones have stays, the files are made anew.
+                    self.check(self.pack(0))
                     self.assertFalse(self.publish(self.pack(2)))
 
     def test_without_the_whole_pack_the_changes_tell_what_was_in_it(self):
@@ -1020,6 +1044,33 @@ class PublishTests(PackTestCase):
         os.remove(os.path.join(self.path("out"), "vn.wnpack"))
         self.assertTrue(self.publish(self.pack(1, (60, 51)), first=first))
         self.check(self.pack(1, (60, 51)))
+
+    def test_when_only_the_changes_got_through(self):
+        """The phones are ahead of vn.wnpack then, and take only what is newer
+        than what they have."""
+        write = hourly.Folder.write
+
+        def only_small(place, name, content):
+            if name == "vn.wnpack":
+                raise hourly.Passing("it broke off")
+            write(place, name, content)
+
+        for ahead, then, moment in (
+                ((60, 50, 41), (2, (60, 50, 40)), 2 * HOUR),    # taken back
+                ((60, 50, 41), (1, (60, 50, 42)), HOUR + 1),    # a new camera
+                ((60, 50, 41), (2, (60, 50, 41)), HOUR),        # nothing new
+                ((60, 50), (2, (60, 51)), 2 * HOUR)):           # a loss
+            shutil.rmtree(self.path("out"), ignore_errors=True)
+            self.publish(self.pack(0))
+            with mock.patch.object(hourly.Folder, "write", only_small), \
+                    self.assertRaises(hourly.Passing):
+                self.publish(self.pack(1, ahead), accept_loss=True)
+            with self.subTest(ahead=ahead, then=then):
+                pack = self.pack(*then)
+                self.assertTrue(self.publish(pack))
+                self.check(re.sub(rb"(?<=osm_timestamp ).*", hourly.text_of(
+                    START + moment).encode(), pack))
+                self.assertFalse(self.publish(self.pack(3, then[1])))
 
     def test_changes_that_do_not_come_out_are_made_anew(self):
         """Their head is right, so the base can stay."""
@@ -1214,14 +1265,15 @@ class TroubleTests(HourlyTestCase):
                 (404, b'{"message": "Not Found"}')
                 if method == "GET" and path.endswith(lost) else act())
             edit = OsmXml()
-            road(edit, 12, (40, 41), speed=10 * after, version=after)
+            limit = 30 + 10 * after     # not on the map so far
+            road(edit, 12, (40, 41), speed=limit, version=after)
             self.put_hour(after, change(edit), newest=True)
             code, text = self.go(now=START + after * HOUR + 700)
             self.assertEqual(code, 0, text)
             read = pack_changes.Changes(github.content("vn.wnchanges"))
             pack = read.apply(github.content(read.base.name))
             self.assertEqual(pack, github.content("vn.wnpack"))
-            self.assertIn(b"\nW %d " % (10 * after), pack)
+            self.assertIn(b"\nW %d " % limit, pack)
 
     def test_a_bug_leaves_its_place_in_the_log(self):
         with mock.patch.object(hourly.Roads, "build", side_effect=ValueError):
@@ -1380,6 +1432,26 @@ class TroubleTests(HourlyTestCase):
         for days, number in ((7.5, 2), (8, 3), (9, 3)):
             self.go(now=self.now + days * DAY)
             self.assertEqual(len(lines()), number)
+
+    def test_a_line_that_cannot_be_pushed(self):
+        """The data stays fresh, but in the end GitHub would switch the
+        schedule off. So somebody hears of it, once a day."""
+        self.go()
+        self.let_hours_pass(4, 10 * 24 + 20)
+        for days in (2, 4, 6):
+            self.go(now=self.now + days * DAY)
+        pushed = self.read("history.tsv")
+        for days, codes in ((8, [0, 0, 0]), (9, [1, 0, 0]), (10, [1, 0, 0])):
+            for hours, expected in zip((0, 1, 14), codes):
+                os.remove(self.output)
+                code, text = self.go(
+                    now=self.now + days * DAY + hours * HOUR, by="schedule")
+                self.assertEqual(code, expected, text)
+                self.assertIn("line=new", self.outputs(), "it is tried again")
+                with open(self.path("history.tsv"), "wb") as handle:
+                    handle.write(pushed)
+        self.assertIn("no line could be pushed since 2026-12-25", text)
+        self.assertEqual(self.go(now=self.now + 10.7 * DAY)[0], 0)
 
     def test_without_osmium_there_is_a_plain_word(self):
         with mock.patch.object(hourly, "osmium", OSMIUM), \

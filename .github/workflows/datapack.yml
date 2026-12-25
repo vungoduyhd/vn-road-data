@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       accept_loss:
-        description: "Publish also when over 25 percent of the points or roads are gone"
+        description: "Publish also when over 25 percent of the points, of one kind of point or of the roads are gone"
         type: boolean
         default: false
 
@@ -86,7 +86,7 @@ jobs:
 
       # GitHub switches the schedule of a public repository off when nothing happens in it for 60 days.
       - name: Write the line of this week
-        if: steps.data.outputs.line == 'new'
+        if: (success() || failure()) && steps.data.outputs.line == 'new'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -96,8 +96,7 @@ jobs:
             sleep "$wait"
             git pull --rebase && git push && exit 0
           done
-          echo "::warning::the line could not be pushed, it is tried again in a day"
-          [ "$GITHUB_EVENT_NAME" != schedule ]    # when it never works, somebody has to know
+          echo "::warning::the line could not be pushed, a later run tries it again"
 
   next:
     name: Wait, then start the next run
