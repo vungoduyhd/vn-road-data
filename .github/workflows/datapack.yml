@@ -4,14 +4,15 @@
 #   .../releases/download/datapack-latest/vn.wnpack      the whole file, about 4.5 MB
 #
 # Tools/hourly.py does the work, and its head explains it. When something goes wrong, what is published stays as it is,
-# and the next run takes up all hours that are missing. A server that rests for a while does not make the run fail:
-# GitHub would send a mail every hour.
+# and the next run takes up all hours that are missing.
+#
+# GitHub leaves out most hours of a schedule: such workflows ran one to five times a day in December 2026. So every run
+# starts the next one. Its second job waits in the environment "next-hour", which takes no computer: in the settings of
+# this repository that environment has a wait timer of 55 minutes. The schedule only begins anew when this chain broke.
 name: datapack
 
 on:
   schedule:
-    # The hour of OpenStreetMap is ready a few minutes after it ended. GitHub is busiest at the full hour, and may start
-    # a job late or skip it when it is busy.
     - cron: "12 * * * *"
   push:             # a new camera is published at once
     branches: [main]
@@ -23,13 +24,6 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write   # the release and its files, and the line of the week
-
-concurrency:
-  group: datapack
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash     # named, because only then a failure inside a pipe stops the step
@@ -39,6 +33,11 @@ jobs:
     name: Add the last hours and publish what is new
     runs-on: ubuntu-24.04
     timeout-minutes: 55   # one or two are expected, the first run and one a week take longer
+    permissions:
+      contents: write     # the release and its files, and the line of the week
+    concurrency:
+      group: datapack
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
 
@@ -62,7 +61,7 @@ jobs:
         id: data
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BY_HAND: ${{ github.event_name != 'schedule' && '--by-hand' || '' }}
+          BY_HAND: ${{ github.event_name != 'schedule' && github.triggering_actor != 'github-actions[bot]' && '--by-hand' || '' }}
           ACCEPT_LOSS: ${{ inputs.accept_loss && '--accept-loss' || '' }}
         run: |
           python3 Tools/hourly.py --work work --release datapack-latest --first first/vn.wnpack \
@@ -89,3 +88,48 @@ jobs:
             git pull --rebase && git push && exit 0
           done
           echo "::warning::the line could not be pushed, the next one is due in a week"
+
+  next:
+    name: Wait, then start the next run
+    needs: hour
+    if: ${{ !cancelled() }}   # also after a failure
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    environment:
+      name: next-hour
+      deployment: false
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          try() {
+            for wait in 0 10 30 60; do
+              sleep "$wait"
+              "$@" && return
+            done
+            return 1
+          }
+
+          # Without the wait timer one run would follow the other at once.
+          started=$(try gh run view "$GITHUB_RUN_ID" --json startedAt --jq .startedAt)
+          if [ $(($(date +%s) - $(date -d "$started" +%s))) -lt 2400 ]; then
+            echo "::error::The environment next-hour needs a wait timer of 55 minutes (Settings, Environments)."
+            exit 1
+          fi
+
+          # OpenStreetMap has the file of an hour two minutes after its end. So start at minute 4 when that is near.
+          left=$(((64 - $(date +%-M)) % 60))
+          if [ "$left" -lt 10 ]; then sleep "$((left * 60))"; fi
+
+          # When somebody has started a run meanwhile, that one goes on. The schedule only does when nobody else did.
+          newest=$(try gh run list --workflow datapack.yml --json databaseId,event \
+            --jq 'map(select(.event != "schedule"))[0].databaseId // 0')
+          if [ "$newest" -gt "$GITHUB_RUN_ID" ]; then
+            echo "The run $newest goes on."
+          else
+            try gh workflow run datapack.yml --ref main
+          fi
