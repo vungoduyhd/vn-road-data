@@ -1,0 +1,91 @@
+# Keeps the road data of Vietnam as fresh as OpenStreetMap: every hour it adds what was changed on the map, and
+# publishes the result as files of the release "datapack-latest", at addresses that never change:
+#   .../releases/download/datapack-latest/vn.wnchanges   what is new, a few kilobytes. The app asks for this one.
+#   .../releases/download/datapack-latest/vn.wnpack      the whole file, about 4.5 MB
+#
+# Tools/hourly.py does the work, and its head explains it. When something goes wrong, what is published stays as it is,
+# and the next run takes up all hours that are missing. A server that rests for a while does not make the run fail:
+# GitHub would send a mail every hour.
+name: datapack
+
+on:
+  schedule:
+    # The hour of OpenStreetMap is ready a few minutes after it ended. GitHub is busiest at the full hour, and may start
+    # a job late or skip it when it is busy.
+    - cron: "12 * * * *"
+  push:             # a new camera is published at once
+    branches: [main]
+    paths-ignore: ["**.md", "history.tsv"]
+  workflow_dispatch:
+    inputs:
+      accept_loss:
+        description: "Publish also when over 25 percent of the points or roads are gone"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # the release and its files, and the line of the week
+
+concurrency:
+  group: datapack
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash     # named, because only then a failure inside a pipe stops the step
+
+jobs:
+  hour:
+    name: Add the last hours and publish what is new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55   # one or two are expected, the first run and one a week take longer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install osmium-tool
+        run: |
+          for wait in 0 20 60; do
+            sleep "$wait"
+            sudo apt-get update && sudo apt-get install -y osmium-tool && break
+          done
+          osmium --version || echo "::warning::osmium-tool could not be installed"
+
+      # The roads of Vietnam as they were after the last run. Without them the run starts from the extract of Geofabrik.
+      - name: Fetch the roads
+        uses: actions/cache/restore@v6
+        with:
+          path: work
+          key: roads-of-the-last-run
+          restore-keys: roads-
+
+      - name: Add the last hours and publish what is new
+        id: data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BY_HAND: ${{ github.event_name != 'schedule' && '--by-hand' || '' }}
+          ACCEPT_LOSS: ${{ inputs.accept_loss && '--accept-loss' || '' }}
+        run: |
+          python3 Tools/hourly.py --work work --release datapack-latest --first first/vn.wnpack \
+            --history history.tsv --tests Tools/tests $BY_HAND $ACCEPT_LOSS
+
+      # Also after a failure: the hours that were added need not be added again.
+      - name: Keep the roads
+        if: (success() || failure()) && steps.data.outputs.roads == 'changed'
+        uses: actions/cache/save@v6
+        with:
+          path: work
+          key: roads-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # GitHub switches the schedule of a public repository off when nothing happens in it for 60 days.
+      - name: Write the line of this week
+        if: steps.data.outputs.line == 'new'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.tsv
+          git commit --message "Data of $(tail -1 history.tsv | cut -f 2)"
+          for wait in 0 10 30; do
+            sleep "$wait"
+            git pull --rebase && git push && exit 0
+          done
+          echo "::warning::the line could not be pushed, the next one is due in a week"
