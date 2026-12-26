@@ -1,0 +1,294 @@
+"""Tests of road_kinds.py with small made-up maps. Places are metres east and north of a point in Sài Gòn."""
+
+import math
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import build_vn_pack as pack  # noqa: E402
+import road_base as base  # noqa: E402
+import road_kinds as kinds  # noqa: E402
+
+LAT, LON = 1080000, 10660000
+SHRINK = math.cos(math.radians(LAT * 1e-5))
+PRIMARY, SECONDARY, TERTIARY, RESIDENTIAL, PRIMARY_LINK = 2, 3, 4, 6, 9
+
+
+# What road_base.SURROUNDINGS holds in the middle of a town and between rice fields.
+TOWN = "".join(base.letter(v) for v in (2500, 20000, 0, 0, 100, 800, 10, 60, 100, 0)) + "@" + base.letter(1)
+LAND = "".join(base.letter(v) for v in (0, 600, 100, 800, 0, 0, 0, 0, 0, 80)) + "A" + base.letter(0)
+
+
+def at(east, north):
+    return LAT + int(round(north / kinds.M)), LON + int(round(east / (kinds.M * SHRINK)))
+
+
+class Map(object):
+    """A made-up piece of country: open land, unless town() puts streets and houses there."""
+
+    def __init__(self):
+        self.country = kinds.Country()
+        self.towns = []
+
+    def road(self, points, cls=PRIMARY, oneway=0, lanes=0, speed=0, flags=0, name="", ref=""):
+        road = kinds.Road(len(self.country.roads) + 1, cls, oneway, lanes, 0, speed, flags,
+                          [at(*point) for point in points], name, ref)
+        self.country.roads.append(road)
+        return road
+
+    def town(self, west, east, south=-1500, north=1500):
+        self.towns.append((at(west, south), at(east, north)))
+
+    def letters(self, road):
+        """The surroundings as road_base.py writes them."""
+        text = []
+        for start, end in base.stretches(road.length, base.SAMPLE_M):
+            lat, lon = road.place((start + end) / 2.0)
+            lived_in = any(low[0] <= lat <= high[0] and low[1] <= lon <= high[1] for low, high in self.towns)
+            text.append(TOWN if lived_in else LAND)
+        return "".join(text)
+
+    def work(self):
+        for road in self.country.roads:
+            road.around = self.letters(road)
+        strokes, _ = kinds.work_out(self.country)
+        return kinds.lines_of(strokes, self.country.roads)
+
+    def kinds_of(self, road):
+        """[(way, zone)] along a road, short for a road with one kind."""
+        return [(way, zone) for _, _, way, zone in kinds.pieces_of(road)]
+
+
+def line(start, end, step=100, north=0):
+    """Points every step metres from west to east (or back) at one latitude."""
+    count = int(abs(end - start) / step)
+    return [(start + (end - start) * i / count, north) for i in range(count + 1)]
+
+
+class Medians(unittest.TestCase):
+
+    def pair(self, gap, first="Võ Văn Kiệt", second="Võ Văn Kiệt", **more):
+        area = Map()
+        area.town(-1000, 4000)
+        south = area.road(line(0, 3000), oneway=1, name=first, **more)
+        north = area.road(line(3000, 0, north=gap), oneway=1, name=second, **more)
+        area.work()
+        return area.kinds_of(south), area.kinds_of(north)
+
+    def test_two_lines_that_run_against_each_other_are_the_sides_of_a_median(self):
+        self.assertEqual(self.pair(20), ([(2, 1)], [(2, 1)]))
+
+    def test_the_spelling_of_the_name_does_not_matter(self):
+        self.assertEqual(self.pair(20, "Đường Võ Văn Kiệt", "võ văn kiệt"), ([(2, 1)], [(2, 1)]))
+
+    def test_the_other_side_runs_on_the_left_hand(self):
+        # The same two lines with the traffic of a country that drives on the left: no median of one road.
+        self.assertEqual(self.pair(-20), ([(1, 1)], [(1, 1)]))
+
+    def test_streets_with_two_names_along_a_canal_are_no_pair(self):
+        self.assertEqual(self.pair(40, "Hoàng Sa", "Trường Sa"), ([(1, 1)], [(1, 1)]))
+
+    def test_streets_a_block_apart_are_no_pair(self):
+        self.assertEqual(self.pair(90, "", ""), ([(1, 1)], [(1, 1)]))
+        self.assertEqual(self.pair(90), ([(1, 1)], [(1, 1)]))
+
+    def test_without_names_only_close_lines_are_a_pair(self):
+        self.assertEqual(self.pair(20, "", ""), ([(2, 1)], [(2, 1)]))
+        self.assertEqual(self.pair(52, "", ""), ([(1, 1)], [(1, 1)]))
+
+    def test_one_way_with_two_lanes_counts_like_a_median(self):
+        area = Map()
+        area.town(-1000, 4000)
+        wide = area.road(line(0, 3000), oneway=1, lanes=2, name="Nguyễn Thị Minh Khai")
+        narrow = area.road(line(0, 3000, north=400), oneway=1, lanes=1, name="Lê Thánh Tôn")
+        area.work()
+        self.assertEqual((area.kinds_of(wide), area.kinds_of(narrow)), ([(2, 1)], [(1, 1)]))
+
+    def test_many_lanes_without_a_median_are_a_painted_line(self):
+        area = Map()
+        area.town(-1000, 4000)
+        road = area.road(line(0, 3000), lanes=6, name="Trường Chinh")
+        divided = area.road(line(0, 3000, north=500), lanes=6, name="Cộng Hòa", flags=base.F_MEDIAN)
+        area.work()
+        self.assertEqual((area.kinds_of(road), area.kinds_of(divided)), ([(0, 1)], [(3, 1)]))
+
+    def test_unknown_lanes_count_as_two_only_where_nearly_all_have_two(self):
+        for wide, expected in ((40, 2), (30, 1)):
+            area = Map()
+            area.town(-1000, 4000, -1000, 60000)
+            for i in range(40):
+                area.road(line(0, 1000, north=2000 + 300 * i), oneway=1, lanes=3 if i < wide else 1, name="S%d" % i)
+            unknown = area.road(line(0, 1000), oneway=1, name="Không Rõ")
+            area.work()
+            self.assertEqual(area.kinds_of(unknown), [(expected, 1)])
+
+    def test_closed_to_motorbikes_is_said(self):
+        area = Map()
+        area.town(-1000, 4000)
+        road = area.road(line(0, 3000), oneway=1, lanes=3, flags=base.F_NO_MOTORBIKES)
+        area.work()
+        self.assertEqual(area.kinds_of(road), [(12, 1)])
+
+
+class ShortPieces(unittest.TestCase):
+
+    def test_a_short_piece_takes_the_kind_of_its_road(self):
+        area = Map()
+        area.town(-1000, 4000)
+        name = "Cách Mạng Tháng Tám"
+        area.road(line(0, 1000), oneway=1, lanes=2, name=name)
+        crossing = area.road(line(1000, 1200, 50), oneway=1, lanes=1, name=name)
+        area.road(line(1200, 2400), oneway=1, lanes=2, name=name)
+        lines = area.work()
+        self.assertEqual(area.kinds_of(crossing), [(2, 1)])
+        self.assertEqual(len(lines), 1)
+
+    def test_a_long_piece_keeps_its_own(self):
+        area = Map()
+        area.town(-1000, 4000)
+        name = "Cách Mạng Tháng Tám"
+        area.road(line(0, 1000), oneway=1, lanes=2, name=name)
+        narrow = area.road(line(1000, 1400, 50), oneway=1, lanes=1, name=name)
+        area.road(line(1400, 2400), oneway=1, lanes=2, name=name)
+        area.work()
+        self.assertEqual(area.kinds_of(narrow), [(1, 1)])
+
+    def test_two_lines_that_meet_for_a_crossing_stay_one_road_with_a_median(self):
+        area = Map()
+        area.town(-1000, 4000)
+        name = "Nguyễn Văn Linh"
+        area.road(line(0, 1000), oneway=1, name=name)
+        area.road([(1000, 20), (0, 20)], oneway=1, name=name)
+        joined = area.road([(1000, 0), (1100, 0)], name=name)
+        area.road(line(1100, 2100), oneway=1, name=name)
+        area.road([(2100, 20), (1100, 20)], oneway=1, name=name)
+        area.work()
+        self.assertEqual(area.kinds_of(joined), [(3, 1)])
+
+
+class Followers(unittest.TestCase):
+    """Links and roundabouts keep the number of the road they belong to."""
+
+    def crossing(self):
+        area = Map()
+        area.town(-3000, 3000)
+        name = "Điện Biên Phủ"
+        area.road(line(-2000, -30), oneway=1, name=name)
+        area.road([(-30, 20), (-2000, 20)], oneway=1, name=name)
+        area.road(line(30, 2000), oneway=1, name=name)
+        area.road([(2000, 20), (30, 20)], oneway=1, name=name)
+        side = area.road([(0, -30), (0, -1500)], cls=TERTIARY, name="Hẻm Lớn")
+        return area, side
+
+    def test_a_roundabout_has_the_number_of_the_big_road(self):
+        area, side = self.crossing()
+        ring = area.road([(-30, 0), (0, -30), (30, 0), (30, 20), (0, 50), (-30, 20), (-30, 0)], oneway=1,
+                         flags=base.F_ROUNDABOUT)
+        area.work()
+        self.assertEqual((area.kinds_of(ring), area.kinds_of(side)), ([(2, 1)], [(0, 1)]))
+
+    def test_a_link_has_the_number_of_its_road(self):
+        area, side = self.crossing()
+        link = area.road([(-30, 0), (-10, -5), (0, -30)], cls=PRIMARY_LINK, oneway=1, lanes=1)
+        area.work()
+        self.assertEqual(area.kinds_of(link), [(2, 1)])
+
+
+class Zones(unittest.TestCase):
+
+    def test_built_up_where_streets_and_houses_are(self):
+        area = Map()
+        area.town(-500, 6000)
+        road = area.road(line(0, 5000), cls=SECONDARY, name="Quang Trung")
+        far = area.road(line(20000, 26000), cls=SECONDARY, name="Tỉnh lộ 8")
+        area.work()
+        self.assertEqual((area.kinds_of(road), area.kinds_of(far)), ([(0, 1)], [(0, 2)]))
+
+    def test_a_road_out_of_town_changes_once(self):
+        area = Map()
+        area.town(-500, 5000)
+        road = area.road(line(0, 12000), cls=SECONDARY, name="Quang Trung")
+        area.work()
+        pieces = kinds.pieces_of(road)
+        self.assertEqual([piece[3] for piece in pieces], [1, 2])
+        self.assertLess(abs(pieces[0][1] - 5000), 700)
+
+    def test_a_handful_of_houses_does_not_make_a_town(self):
+        area = Map()
+        area.town(-500, 5000)
+        area.town(9000, 9250, -200, 200)
+        road = area.road(line(0, 14000), cls=SECONDARY, name="Quang Trung")
+        area.work()
+        self.assertEqual([piece[3] for piece in kinds.pieces_of(road)], [1, 2])
+
+    def test_the_tags_count_more_than_the_houses(self):
+        area = Map()
+        road = area.road(line(0, 3000), cls=SECONDARY, name="Quang Trung", flags=base.F_URBAN)
+        area.work()
+        self.assertEqual(area.kinds_of(road), [(0, 1)])
+
+
+class WhatIsInTheFile(unittest.TestCase):
+
+    def test_posted_roads_expressways_and_quiet_streets_stay_out(self):
+        area = Map()
+        area.town(-1000, 4000)
+        area.road(line(0, 3000), speed=60, name="Có Biển")
+        area.road(line(0, 3000, north=300), flags=base.F_EXPRESSWAY, name="Cao Tốc")
+        area.road(line(0, 3000, north=600), cls=RESIDENTIAL, name="Hẻm 1")
+        self.assertEqual(area.work(), [])
+
+    def test_a_small_street_beside_a_big_road_has_a_line_of_its_own(self):
+        area = Map()
+        area.town(-1000, 4000)
+        area.road(line(0, 3000), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
+        self.assertEqual([item[:3] for item in area.work()], [(RESIDENTIAL, 0, 1)])
+
+
+class TheFile(unittest.TestCase):
+
+    def roads(self):
+        area = Map()
+        area.town(-1000, 4000)
+        for i in range(12):
+            area.road(line(0, 2500, north=300 * i), cls=(PRIMARY, SECONDARY, TERTIARY)[i % 3], oneway=i % 2, lanes=i % 4,
+                      name="Phố %d" % i)
+        return area
+
+    def test_the_same_map_gives_the_same_file_in_whatever_order_it_comes(self):
+        first = self.roads()
+        text, count = kinds.file_text(first.work(), "2026-12-25T21:21:35Z")
+        second = self.roads()
+        random.Random(5).shuffle(second.country.roads)
+        self.assertEqual((text, count), kinds.file_text(second.work(), "2026-12-25T21:21:35Z"))
+        self.assertEqual(count, 12)
+
+    def test_the_lines_are_sorted_and_hold_what_the_app_reads(self):
+        text, count = kinds.file_text(self.roads().work(), "2026-12-25T21:21:35Z")
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "WNROADS 1")
+        self.assertIn("H roads %d" % count, lines)
+        self.assertEqual(lines[-1], "")
+        records = [item.split(" ", 8) for item in lines if item.startswith("R ")]
+        self.assertEqual(len(records), count)
+        order = []
+        for _, way, zone, cls, south, west, north, east, shape in records:
+            points = pack.polyline_decode(shape)
+            self.assertEqual((int(south), int(north)), (min(p[0] for p in points), max(p[0] for p in points)))
+            self.assertEqual((int(west), int(east)), (min(p[1] for p in points), max(p[1] for p in points)))
+            self.assertIn(int(way), (0, 1, 2, 3, 10, 11, 12, 13))
+            self.assertIn(int(zone), (0, 1, 2))
+            order.append((int(cls), points[0]))
+        self.assertEqual(order, sorted(order))
+
+    def test_a_line_is_simplified_to_a_few_metres(self):
+        points = [at(x, 2 if x % 200 else 0) for x in range(0, 3000, 100)]
+        self.assertEqual(kinds.simplify(points, 4.0), [points[0], points[-1]])
+        bent = [at(0, 0), at(500, 30), at(1000, 0)]
+        self.assertEqual(kinds.simplify(bent, 4.0), bent)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,8 +17,10 @@ osmium tags-filter --no-progress -R -f "$opl" -o "$work/roads.opl" "$work/map.os
   w/highway=motorway,trunk,primary,secondary,tertiary,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link,unclassified,residential,living_street,service,pedestrian
 osmium tags-filter --no-progress -R -f "$opl" -o "$work/houses.opl" "$work/map.osm.pbf" w/building
 osmium tags-filter --no-progress -R -f opl,add_metadata=false -o "$work/nodes.opl" "$work/map.osm.pbf" \
-  n/place n/traffic_sign n/traffic_sign:forward n/traffic_sign:backward
-osmium tags-filter --no-progress -o "$work/land.osm.pbf" "$extract" wr/landuse=residential,commercial,retail,industrial
+  n/place n/traffic_sign n/traffic_sign:forward n/traffic_sign:backward n/shop n/amenity n/office n/craft n/tourism n/healthcare n/leisure
+osmium tags-filter --no-progress -o "$work/land.osm.pbf" "$extract" \
+  wr/landuse=residential,commercial,retail,industrial,farmland,forest,orchard,meadow,farmyard,aquaculture,salt_pond,plant_nursery,vineyard \
+  wr/natural=wood,scrub,wetland,water,grassland,heath
 osmium export --no-progress --geometry-types=polygon -f geojsonseq -o "$work/land.geojsonseq" "$work/land.osm.pbf"
 osmium tags-filter --no-progress -o "$work/communes.osm.pbf" "$extract" r/boundary=administrative
 osmium export --no-progress --geometry-types=polygon -f geojsonseq -o "$work/communes.geojsonseq" "$work/communes.osm.pbf"

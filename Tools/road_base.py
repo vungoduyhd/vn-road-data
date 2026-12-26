@@ -8,14 +8,13 @@ road_base.txt, and road_kinds.py makes vn.wnroads of it.
 The lines of road_base.txt
 --------------------------
     H <key> <value>
-    B <way id> <class> <one way> <lanes> <width in dm> <limit> <flags> <polyline>\\t<name>\\t<ref>
-    G <row> <column> <metres of small streets> <houses> <built up land, 0 to 16>
-    A <row> <first column> <last column> <kind of the commune>
+    B <way id> <class> <one way> <lanes> <width in dm> <limit> <flags> <polyline>\\t<name>\\t<ref>\\t<surroundings>
     N <lat5> <lon5> <kind of the place>\\t<name>
     S <lat5> <lon5> <direction or -1>\\t<sign>
 
-Rows and columns are cells of CELL units of 1e-5 degrees. The polyline runs in the
-direction of travel. The flags are the F_ constants.
+The polyline runs in the direction of travel. The flags are the F_ constants. The
+surroundings are one letter for each of SURROUNDINGS, for every 100 m of the road
+(see stretches), on a scale that grows with the logarithm (see letter).
 """
 
 import json
@@ -28,7 +27,23 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_vn_pack as pack  # noqa: E402
 
-CELL = 200                       # 0.002 degrees, about 220 m
+CELL = 100                       # 0.001 degrees, about 110 m
+WIDE = 3                         # a wide cell is 3 by 3 cells
+SAMPLE_M = 100.0                 # the surroundings are taken down this often along a road
+ROW0, COLUMN0 = 800000 // CELL, 10200000 // CELL
+ROWS, COLUMNS = 1600000 // CELL, 800000 // CELL
+
+# What is counted around a place on a road. "near" are the 3 by 3 cells around it, "wide" the 3 by 3 wide cells.
+SURROUNDINGS = ("lanes near",            # metres of residential and other small streets
+                "lanes wide",
+                "country roads near",    # metres of unclassified roads
+                "country roads wide",
+                "houses near", "houses wide",
+                "shops near", "shops wide",
+                "built up land near",    # share of the cells, in percent
+                "green land near",       # fields, forest, water
+                "commune",               # 1 ward, 2 rural commune, 3 township, 4 island, 0 unknown
+                "crossings")             # small streets that meet the road on these 100 m
 
 BIG = ("trunk", "primary", "secondary", "tertiary",
        "trunk_link", "primary_link", "secondary_link", "tertiary_link")
@@ -220,7 +235,24 @@ def bump(counts, key, amount=1):
     counts[key] = counts.get(key, 0) + amount
 
 
+def letter(amount):
+    """One printable letter for an amount from 0 to about 36000, in steps of 18 percent."""
+    return chr(63 + min(63, int(round(6.0 * math.log1p(max(0.0, amount))))))
+
+
+def amount(sign):
+    """About the amount behind a letter."""
+    return math.expm1((ord(sign) - 63) / 6.0)
+
+
+def stretches(length, step):
+    """[(from, to)] in metres: a road cut into equal parts of about step metres."""
+    count = max(1, int(round(length / step)))
+    return [(length * i / count, length * (i + 1) / count) for i in range(count)]
+
+
 def base_line(way_id, tags, points, flags):
+    """(points in the direction of travel, the line without its surroundings)"""
     oneway, reverse = pack.parse_oneway(tags)
     if tags.get("junction", "").strip().lower() == "circular" and not oneway:
         oneway = 1
@@ -228,28 +260,99 @@ def base_line(way_id, tags, points, flags):
         points = points[::-1]
     speed = pack.parse_speed(tags.get("maxspeed"))[0] or 0
     name = clean(tags.get("name") or tags.get("name:vi") or tags.get("alt_name"))
-    return "B %d %d %d %d %d %d %d %s\t%s\t%s\n" % (
+    return points, "B %d %d %d %d %d %d %d %s\t%s\t%s" % (
         way_id, pack.CLASS_INDEX[tags["highway"]], oneway, pack.parse_lanes(tags.get("lanes")),
         width_dm(tags.get("width")), speed, flags, pack.polyline_encode(points), name, clean(tags.get("ref")))
 
 
-def spread(grid, points, slot):
-    """Add the length of a street to the cells it runs through."""
-    for a, b in zip(points, points[1:]):
-        size = metres(a, b)
-        steps = 1 if size < 120.0 else int(size / 120.0) + 1
-        for step in range(steps):
-            share = (step + 0.5) / steps
-            key = (int(a[0] + (b[0] - a[0]) * share) // CELL, int(a[1] + (b[1] - a[1]) * share) // CELL)
-            cell = grid.get(key)
-            if cell is None:
-                cell = grid[key] = [0.0, 0, 0]
-            cell[slot] += size / steps
+class Around(object):
+    """What stands around the roads, counted in cells."""
+
+    def __init__(self):
+        # One dictionary for each of: lanes, country roads, houses, shops. First by cell, then by wide cell.
+        self.near = [{}, {}, {}, {}]
+        self.wide = [{}, {}, {}, {}]
+        self.built = bytearray(ROWS * COLUMNS)
+        self.green = bytearray(ROWS * COLUMNS)
+        self.commune = bytearray(ROWS * COLUMNS)
+        self.meeting = {}        # point of a big road -> number of small streets that touch it
+
+    @staticmethod
+    def cell(lat, lon):
+        return (int(lat) // CELL - ROW0) * COLUMNS + int(lon) // CELL - COLUMN0
+
+    def add(self, layer, lat, lon, value):
+        key = self.cell(lat, lon)
+        cells = self.near[layer]
+        cells[key] = cells.get(key, 0) + value
+        key = (int(lat) // (CELL * WIDE)) * COLUMNS + int(lon) // (CELL * WIDE)
+        cells = self.wide[layer]
+        cells[key] = cells.get(key, 0) + value
+
+    def add_street(self, layer, points):
+        """Spread the length of a street over the cells it runs through."""
+        for a, b in zip(points, points[1:]):
+            size = metres(a, b)
+            steps = 1 if size < 70.0 else int(size / 70.0) + 1
+            for step in range(steps):
+                share = (step + 0.5) / steps
+                self.add(layer, a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, size / steps)
+        for point in points:
+            if point in self.meeting:
+                self.meeting[point] += 1
+
+    def fill(self, layer, rings, value=1):
+        """Mark the cells whose middle lies in an area."""
+        cells = getattr(self, layer)
+        for row, first, last in scan_rows(rings, CELL):
+            row, first, last = row - ROW0, max(first - COLUMN0, 0), min(last - COLUMN0, COLUMNS - 1)
+            if 0 <= row < ROWS and first <= last:
+                cells[row * COLUMNS + first:row * COLUMNS + last + 1] = bytes((value,)) * (last - first + 1)
+
+    def letters(self, lat, lon, crossings):
+        """The surroundings of a place, one letter each."""
+        middle = self.cell(lat, lon)
+        keys = [middle + r * COLUMNS + c for r in (-1, 0, 1) for c in (-1, 0, 1)]
+        wide = (int(lat) // (CELL * WIDE)) * COLUMNS + int(lon) // (CELL * WIDE)
+        wide_keys = [wide + r * COLUMNS + c for r in (-1, 0, 1) for c in (-1, 0, 1)]
+        text = []
+        for near, far in zip(self.near, self.wide):
+            text.append(letter(sum(near.get(key, 0) for key in keys)))
+            text.append(letter(sum(far.get(key, 0) for key in wide_keys)))
+        text.append(letter(sum(self.built[key] for key in keys) * 100.0 / 9.0))
+        text.append(letter(sum(self.green[key] for key in keys) * 100.0 / 9.0))
+        text.append(chr(63 + self.commune[middle] % 10))
+        text.append(letter(crossings))
+        return "".join(text)
+
+    def along(self, points):
+        """The letters for every stretch of a road."""
+        at = [0.0]
+        for a, b in zip(points, points[1:]):
+            at.append(at[-1] + metres(a, b))
+        parts = stretches(at[-1], SAMPLE_M)
+        crossings = [0] * len(parts)
+        for point, metre in zip(points[1:-1], at[1:-1]):
+            count = self.meeting.get(point, 0)
+            if count:
+                crossings[min(len(parts) - 1, int(metre / at[-1] * len(parts)))] += count
+        text = []
+        index = 0
+        for (start, end), count in zip(parts, crossings):
+            metre = (start + end) / 2.0
+            while index < len(points) - 2 and at[index + 1] < metre:
+                index += 1
+            size = at[index + 1] - at[index]
+            share = min(1.0, max(0.0, (metre - at[index]) / size)) if size else 0.0
+            a, b = points[index], points[index + 1]
+            text.append(self.letters(a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, count))
+        return "".join(text)
 
 
-def read_roads(path, out, grid, counts):
-    """The big roads and the small ones that matter go to the file, all small ones into the grid."""
+def read_roads(path, around, counts):
+    """[(points, line)] of the big roads and the small ones that matter. All small ones count as surroundings."""
     beside = BesideIndex()
+    found = []
     small = []
     with open(path, encoding="utf-8", errors="replace") as lines:
         for line in lines:
@@ -257,55 +360,48 @@ def read_roads(path, out, grid, counts):
                 continue
             way_id, tags, rest = opl_fields(line)
             highway = tags.get("highway")
-            is_big = highway in BIG
-            if not is_big and highway not in SMALL and highway not in ALLEYS and highway not in pack.EXPRESSWAY_CLASSES:
+            if highway not in BIG and highway not in SMALL and highway not in ALLEYS and highway not in pack.EXPRESSWAY_CLASSES:
                 continue
             points = opl_points(rest.get("N", ""))
-            if len(points) < 2:
+            if len(points) < 2 or not all(ROW0 * CELL + 500 < p[0] < (ROW0 + ROWS) * CELL - 500
+                                          and COLUMN0 * CELL + 500 < p[1] < (COLUMN0 + COLUMNS) * CELL - 500 for p in points):
                 bump(counts, "ways without a usable shape")
                 continue
             if highway in SMALL or highway in ALLEYS:
-                spread(grid, points, 0)
-                if highway in SMALL:
-                    small.append((way_id, tags, points))
+                small.append((way_id, tags, points))
                 continue
             for key in MEDIAN_KEYS + ZONE_KEYS + ("dual_carriageway", "expressway", "motorroad", "motorcycle", "junction",
-                                                  "sidewalk", "lit", "maxspeed:motorcycle", "maxspeed:conditional",
-                                                  "maxspeed:forward", "maxspeed:lanes", "placement"):
+                                                  "sidewalk", "lit", "maxspeed:motorcycle", "placement"):
                 if key in tags:
                     bump(counts, "tag %s=%s" % (key, tags[key][:40]))
-            flags = road_flags(tags)
             beside.add(points)
-            out.write(base_line(way_id, tags, points, flags))
+            for point in points:
+                around.meeting[point] = 0
+            found.append(base_line(way_id, tags, points, road_flags(tags)))
             bump(counts, "big roads")
     for way_id, tags, points in small:
-        flags = road_flags(tags)
-        close = beside.runs_beside(points)
-        if close:
-            flags |= F_BESIDE
-        oneway = pack.parse_oneway(tags)[0]
-        if not (oneway or flags & (F_MEDIAN | F_BESIDE | F_URBAN | F_RURAL) or tags.get("maxspeed")):
+        around.add_street(1 if tags["highway"] == "unclassified" else 0, points)
+        if tags["highway"] not in SMALL:
             continue
-        out.write(base_line(way_id, tags, points, flags))
-        bump(counts, "small roads")
-        if close:
+        flags = road_flags(tags)
+        if beside.runs_beside(points):
+            flags |= F_BESIDE
             bump(counts, "small roads close beside a big one")
+        if pack.parse_oneway(tags)[0] or flags & (F_MEDIAN | F_BESIDE | F_URBAN | F_RURAL) or tags.get("maxspeed"):
+            found.append(base_line(way_id, tags, points, flags))
+            bump(counts, "small roads")
+    return found
 
 
-def read_houses(path, grid, counts):
+def read_houses(path, around, counts):
     """One house is one point: the first node of its outline."""
     first = re.compile(r" Nn[0-9]+x([0-9.]+)y([0-9.]+)")
     with open(path, encoding="utf-8", errors="replace") as lines:
         for line in lines:
             match = first.search(line)
-            if match is None:
-                continue
-            key = (int(float(match.group(2)) * 100000) // CELL, int(float(match.group(1)) * 100000) // CELL)
-            cell = grid.get(key)
-            if cell is None:
-                cell = grid[key] = [0.0, 0, 0]
-            cell[1] += 1
-            bump(counts, "houses")
+            if match is not None:
+                around.add(2, float(match.group(2)) * 1e5, float(match.group(1)) * 1e5, 1)
+                bump(counts, "houses")
 
 
 def rings_of(geometry):
@@ -345,44 +441,40 @@ def features(path):
                 yield json.loads(line)
 
 
-def read_land(path, grid, counts):
-    """The land that people live and trade on, as sixteenths of a cell."""
-    quarter = CELL // 4
-    taken = set()
+BUILT = frozenset(("residential", "commercial", "retail", "industrial"))
+GREEN = frozenset(("farmland", "forest", "orchard", "meadow", "farmyard", "aquaculture", "salt_pond", "plant_nursery", "vineyard",
+                   "wood", "scrub", "wetland", "water", "grassland", "heath"))
+
+
+def read_land(path, around, counts):
+    """The land that people live and work on, and the land where nobody does."""
     for feature in features(path):
-        use = (feature.get("properties") or {}).get("landuse")
-        bump(counts, "landuse %s" % use)
-        if use == "industrial":
-            continue
-        for row, first, last in scan_rows(rings_of(feature["geometry"]), quarter):
-            for column in range(first, last + 1):
-                taken.add((row, column))
-    for row, column in taken:
-        key = (row // 4, column // 4)
-        cell = grid.get(key)
-        if cell is None:
-            cell = grid[key] = [0.0, 0, 0]
-        cell[2] += 1
+        tags = feature.get("properties") or {}
+        for use in (tags.get("landuse"), tags.get("natural")):
+            if use in BUILT or use in GREEN:
+                bump(counts, "land %s" % use)
+                around.fill("built" if use in BUILT else "green", rings_of(feature["geometry"]))
 
 
 COMMUNES = (("phường", 1), ("xã", 2), ("thị trấn", 3), ("đặc khu", 4))
 
 
-def read_communes(path, out, counts):
-    for feature in features(path):
-        tags = feature.get("properties") or {}
-        level = tags.get("admin_level")
-        name = clean(tags.get("name"))
-        bump(counts, "boundary level %s" % level)
-        kind = next((code for word, code in COMMUNES if name.lower().startswith(word)), 0)
-        if level not in ("6", "7", "8", "9") or not kind:
-            continue
-        bump(counts, "commune level %s kind %d" % (level, kind))
-        for row, first, last in scan_rows(rings_of(feature["geometry"]), CELL):
-            out.write("A %d %d %d %d\n" % (row, first, last, kind + 10 * int(level)))
+def read_communes(path, around, counts):
+    """The level 6 is the one of today (since July 2025), what is left of the level 8 is older."""
+    for wanted in ("8", "6"):
+        for feature in features(path):
+            tags = feature.get("properties") or {}
+            name = clean(tags.get("name")).lower()
+            kind = next((code for word, code in COMMUNES if name.startswith(word)), 0)
+            if tags.get("admin_level") == wanted and kind:
+                bump(counts, "commune level %s kind %d" % (wanted, kind))
+                around.fill("commune", rings_of(feature["geometry"]), kind)
 
 
-def read_nodes(path, out, counts):
+SHOPS = ("shop", "amenity", "office", "craft", "tourism", "healthcare", "leisure")
+
+
+def read_nodes(path, out, around, counts):
     with open(path, encoding="utf-8", errors="replace") as lines:
         for line in lines:
             if line[:1] != "n":
@@ -391,6 +483,9 @@ def read_nodes(path, out, counts):
             if not rest.get("x") or not rest.get("y"):
                 continue
             lat, lon = pack.e5(float(rest["y"])), pack.e5(float(rest["x"]))
+            if any(key in tags for key in SHOPS):
+                around.add(3, lat, lon, 1)
+                bump(counts, "shops")
             kind = PLACES.get(tags.get("place"))
             if kind:
                 out.write("N %d %d %d\t%s\n" % (lat, lon, kind, clean(tags.get("name"))))
@@ -404,7 +499,7 @@ def read_nodes(path, out, counts):
 def main(argv):
     folder, timestamp, target = argv[1:4]
     started = time.monotonic()
-    grid = {}
+    around = Around()
     counts = {}
 
     def note(text):
@@ -412,19 +507,18 @@ def main(argv):
 
     with open(target + ".part", "w", encoding="utf-8", newline="\n") as out:
         out.write("H osm_timestamp %s\n" % timestamp)
-        read_roads(os.path.join(folder, "roads.opl"), out, grid, counts)
-        note("roads")
-        read_houses(os.path.join(folder, "houses.opl"), grid, counts)
-        note("houses")
-        read_land(os.path.join(folder, "land.geojsonseq"), grid, counts)
+        found = read_roads(os.path.join(folder, "roads.opl"), around, counts)
+        note("%d roads" % len(found))
+        read_houses(os.path.join(folder, "houses.opl"), around, counts)
+        read_nodes(os.path.join(folder, "nodes.opl"), out, around, counts)
+        note("houses and shops")
+        read_land(os.path.join(folder, "land.geojsonseq"), around, counts)
         note("land")
-        read_communes(os.path.join(folder, "communes.geojsonseq"), out, counts)
+        read_communes(os.path.join(folder, "communes.geojsonseq"), around, counts)
         note("communes")
-        read_nodes(os.path.join(folder, "nodes.opl"), out, counts)
-        for row, column in sorted(grid):
-            small, houses, land = grid[(row, column)]
-            out.write("G %d %d %d %d %d\n" % (row, column, small + 0.5, houses, land))
-        note("grid of %d cells" % len(grid))
+        for points, line in found:
+            out.write("%s\t%s\n" % (line, around.along(points)))
+        note("surroundings")
     os.replace(target + ".part", target)
     with open(target + ".counts.txt", "w", encoding="utf-8", newline="\n") as out:
         for key in sorted(counts, key=lambda k: (k.split(" ")[0], -counts[k], k)):
