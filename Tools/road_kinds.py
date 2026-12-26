@@ -359,8 +359,11 @@ SCORE_BASE = -0.66
 SCORE_WARD = 0.70
 SCORE_SIDEWALK = 0.46
 SCORE_LIT = 0.58
-SCORE_CLASS = {1: -3.37, 2: -1.78, 3: -0.87}   # a national road runs through houses at 80 far more often than a street
+SCORE_RURAL = -3.0               # the tags say outside: believed, but not in the middle of a town
+SCORE_CLASS = {1: -3.37, 2: -1.78, 3: -0.40}   # a national road runs through houses at 80 far more often than a street
 CAUTION = 1.0                    # "outside" only where that is three times as likely: nobody is fined for a number too low
+CAUTION_WARD = 2.5               # the same in a ward: the law counts the inner part of a town as built up
+CAUTION_SMALL = 9.0              # never for the smaller roads: between fields they are posted 50 as often as 80
 SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
 
 
@@ -376,16 +379,20 @@ def zone_score(letters, road):
         score += SCORE_SIDEWALK
     if road.flags & base.F_LIT:
         score += SCORE_LIT
+    if road.flags & base.F_RURAL:
+        score += SCORE_RURAL
     return score
 
 
 def scores_along(road):
-    """[(from, to, score)] for every stretch whose surroundings are known."""
+    """[(from, to, score, caution)] for every stretch of 100 m."""
     parts = base.stretches(road.length, base.SAMPLE_M)
     found = []
     for index, (start, end) in enumerate(parts):
         letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]
-        found.append((start, end, zone_score(letters, road) if len(letters) == KINDS_AROUND else 0.0))
+        known = len(letters) == KINDS_AROUND
+        caution = CAUTION_SMALL if road.base_class not in (1, 2) else CAUTION_WARD if known and letters[10] == "@" else CAUTION
+        found.append((start, end, zone_score(letters, road) if known else 0.0, caution))
     return found
 
 
@@ -577,7 +584,7 @@ def lasting(runs, least):
 
 
 ZONE_SWITCH = 6.0                # what a change of the zone costs, in scores
-SAID = 9.0                       # the score of a stretch whose tags say it
+SAID = 9.0                       # the score of a stretch whose tags say that it is built up
 
 
 def segments(sizes, scores):
@@ -587,11 +594,11 @@ def segments(sizes, scores):
     return lasting([[size, state, 1] for size, state in zip(sizes, states)], ZONE_MIN_M)
 
 
-def zones_along(sizes, scores):
+def zones_along(sizes, scores, cautions):
     """Runs of 1 built up, 2 outside and 0 where nobody can tell. 0 counts like built up: it is the lower number."""
     runs = []
     first = 0
-    for size, state, _ in segments(sizes, [score + CAUTION for score in scores]):
+    for size, state, _ in segments(sizes, [score + caution for score, caution in zip(scores, cautions)]):
         last, reached = first, 0.0
         while last < len(sizes) and reached < size - 1e-6:
             reached += sizes[last]
@@ -614,14 +621,15 @@ def mark_zones(strokes, roads):
             continue
         sizes = []
         scores = []
+        cautions = []
         for index, turned in stroke:
             road = roads[index]
             parts = scores_along(road)
-            for start, end, score in (reversed(parts) if turned else parts):
+            for start, end, score, caution in (reversed(parts) if turned else parts):
                 sizes.append(end - start)
-                scores.append(score if not road.flags & (base.F_URBAN | base.F_RURAL)
-                              else SAID if road.flags & base.F_URBAN else -SAID)
-        for index, own in lay_on(stroke, roads, zones_along(sizes, scores)).items():
+                cautions.append(caution)
+                scores.append(SAID if road.flags & base.F_URBAN else score)
+        for index, own in lay_on(stroke, roads, zones_along(sizes, scores, cautions)).items():
             roads[index].zones = own
 
 
@@ -663,7 +671,8 @@ def follow_the_road(roads):
                     if neighbour.flags & base.F_EXPRESSWAY:
                         continue
                     metre = neighbour.at[place]
-                    kind = (value_at(neighbour.median, metre) if neighbour.median else 0, value_at(neighbour.zones, metre) if neighbour.zones else 1)
+                    kind = (value_at(neighbour.median, metre) if neighbour.median else 0,
+                            value_at(neighbour.zones, metre) if neighbour.zones else 1)
                     fits = neighbour.base_class == road.base_class
                     votes[kind] = votes.get(kind, 0) + (100 if fits else 10 if neighbour.base_class < 5 else 1)
             if votes:

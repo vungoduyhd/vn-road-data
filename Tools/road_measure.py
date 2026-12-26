@@ -20,6 +20,7 @@ TOWNS = (("Sài Gòn", 10.7760, 106.6800, 14.0), ("Hà Nội", 21.0200, 105.8300
          ("Vinh", 18.6800, 105.6800, 6.0))
 CLASS_NAMES = {1: "trunk", 2: "primary", 3: "secondary", 4: "tertiary", 5: "unclassified", 6: "residential", 8: "trunk_link",
                9: "primary_link", 10: "secondary_link", 11: "tertiary_link", 12: "living_street"}
+ZONES = ("zone open, lower number", "zone built up", "zone outside")
 TILE = 20000                     # 0.2 degrees, 22 km: no road of the one half stands beside one of the other
 
 
@@ -36,11 +37,11 @@ def town_of(lat, lon):
     return None
 
 
-def posted_for(vehicle, posted, way):
-    """The posted number as it counts for the vehicle: for a motorbike never above the 70 or 60 of the law."""
+def posted_for(vehicle, road):
+    """The posted number as the app counts it: for a motorbike never above 70, and 60 where 80 stands on a two way line."""
     if vehicle == "car":
-        return posted
-    return min(posted, 60 if posted >= 80 and way % 10 in (0,) else 70)
+        return road.speed
+    return min(road.speed, 60 if road.speed >= 80 and not road.oneway else 70)
 
 
 class Tally(object):
@@ -68,9 +69,10 @@ def groups_of(road, lat, lon):
     town = town_of(lat, lon)
     if town:
         yield "town " + town
+        yield "town %s, %s" % (town, "one way line" if road.oneway else "two way line")
     middle = len(road.around) // kinds.KINDS_AROUND // 2 * kinds.KINDS_AROUND + 10
     commune = road.around[middle:middle + 1]
-    yield {"@": "in a ward (phường)", "B": "in a township (thị trấn)", "A": "in a rural commune (xã)"}.get(commune, "commune unknown")
+    yield {"@": "in a ward (phường)", "A": "in a rural commune (xã)"}.get(commune, "in neither of them")
 
 
 def measure(roads, only=lambda road: True):
@@ -86,8 +88,9 @@ def measure(roads, only=lambda road: True):
                 continue
             most = {}
             for start, end, way, zone in kinds.pieces_of(road):
-                difference = kinds.law_kmh(vehicle, way, zone) - posted_for(vehicle, road.speed, way)
+                difference = kinds.law_kmh(vehicle, way, zone) - posted_for(vehicle, road)
                 most[difference] = most.get(difference, 0.0) + end - start
+                tallies.setdefault((vehicle, ZONES[zone]), Tally()).add((end - start) / 1000.0, difference)
             settled = max(most, key=lambda d: (most[d], -abs(d)))
             for group in groups:
                 tally = tallies.setdefault((vehicle, group), Tally())
@@ -95,6 +98,42 @@ def measure(roads, only=lambda road: True):
                     tally.add(size / 1000.0, difference)
                 tally.roads[0 if settled == 0 else 1 if settled < 0 else 2] += 1
     return tallies
+
+
+def checks(roads):
+    """Zone and median each by itself, where the posted number can only come from the law."""
+    zone = {}
+    median = {}
+    for road in roads:
+        if not road.speed or road.flags & base.F_EXPRESSWAY or road.cls not in (1, 2, 3, 4, 5, 6):
+            continue
+        lat, lon = road.place(road.length / 2.0)
+        half = "learned from" if learned_here(lat, lon) else "not learned from"
+        for start, end, way, where in kinds.pieces_of(road):
+            divided = kinds.divided(way)
+            size = (end - start) / 1000.0
+            truth = {(0, 50): "built up", (0, 80): "outside", (1, 60): "built up", (1, 90): "outside",
+                     (1, 80): "outside"}.get((divided, road.speed))
+            if truth:
+                key = (half, truth, ("open", "built up", "outside")[where])
+                zone[key] = zone.get(key, 0.0) + size
+            if road.speed in (50, 60) and where == 1:
+                key = (road.speed, "median or two lanes" if divided else "neither")
+                median[key] = median.get(key, 0.0) + size
+    lines = ["Zone by itself (posted 50 without a median or 60 with one: built up; 80 without, 80 or 90 with one: outside), km"]
+    for half in ("learned from", "not learned from"):
+        for truth in ("built up", "outside"):
+            row = [zone.get((half, truth, name), 0.0) for name in ("built up", "open", "outside")]
+            total = sum(row) or 1.0
+            lines.append("    half %-17s posted says %-9s tool says built up %5.1f %%, open %5.1f %%, outside %5.1f %%  (%.0f km)" % (
+                (half, truth + ":") + tuple(100.0 * v / total for v in row) + (total,)))
+    lines.append("Median by itself (posted 50 or 60 where the tool is sure of built up), km")
+    for speed in (50, 60):
+        row = [median.get((speed, name), 0.0) for name in ("neither", "median or two lanes")]
+        total = sum(row) or 1.0
+        lines.append("    posted %d: tool says no median %5.1f %%, median or two lanes one way %5.1f %%  (%.0f km)" % (
+            speed, 100.0 * row[0] / total, 100.0 * row[1] / total, total))
+    return lines
 
 
 def report(roads):
@@ -115,6 +154,8 @@ def report(roads):
             lines.append("    by how much (km/h: percent of the km): "
                          + ", ".join("%+d: %.1f" % (d, 100.0 * by[d] / total) for d in sorted(by) if by[d] >= 0.001 * total))
         lines.append("")
+    lines.extend(checks(roads))
+    lines.append("")
     lines.append("Posted number (km) by what the tool takes the road for: car number by the law")
     table = {}
     for road in roads:
@@ -125,5 +166,6 @@ def report(roads):
                 row[law] = row.get(law, 0.0) + (end - start) / 1000.0
     for posted in sorted(table):
         if sum(table[posted].values()) >= 5:
-            lines.append("  posted %3d: " % posted + "  ".join("law %d: %5.0f" % (law, table[posted].get(law, 0.0)) for law in (50, 60, 80, 90)))
+            lines.append("  posted %3d: " % posted
+                         + "  ".join("law %d: %5.0f" % (law, table[posted].get(law, 0.0)) for law in (50, 60, 80, 90)))
     return "\n".join(lines) + "\n"

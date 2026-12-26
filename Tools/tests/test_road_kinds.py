@@ -31,6 +31,7 @@ class Map(object):
     def __init__(self):
         self.country = kinds.Country()
         self.towns = []
+        self.ground = "A"        # "@" stands for a ward, "A" for a rural commune
 
     def road(self, points, cls=PRIMARY, oneway=0, lanes=0, speed=0, flags=0, name="", ref=""):
         road = kinds.Road(len(self.country.roads) + 1, cls, oneway, lanes, 0, speed, flags,
@@ -47,7 +48,7 @@ class Map(object):
         for start, end in base.stretches(road.length, base.SAMPLE_M):
             lat, lon = road.place((start + end) / 2.0)
             lived_in = any(low[0] <= lat <= high[0] and low[1] <= lon <= high[1] for low, high in self.towns)
-            text.append(TOWN if lived_in else LAND)
+            text.append(TOWN if lived_in else LAND[:10] + self.ground + LAND[11:])
         return "".join(text)
 
     def work(self):
@@ -228,6 +229,15 @@ class Zones(unittest.TestCase):
         road = area.road(line(0, 3000), cls=TRUNK, name="Quốc lộ 1", flags=base.F_URBAN)
         area.work()
         self.assertEqual(area.kinds_of(road), [(0, 1)])
+
+    def test_a_ward_is_never_called_outside_lightly(self):
+        # Hardly anything around the road, but the ground belongs to a town.
+        for ground, expected in (("A", 2), ("@", 0)):
+            area = Map()
+            area.ground = ground
+            road = area.road(line(0, 5000), cls=PRIMARY, name="Đường Tránh")
+            area.work()
+            self.assertEqual(area.kinds_of(road), [(0, expected)])
 
     def test_where_nobody_can_tell_the_zone_stays_open(self):
         # A small road between rice fields: posted ones say 50 about as often as 80.
