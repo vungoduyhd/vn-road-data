@@ -392,26 +392,33 @@ CAUTION = 1.0                    # "outside" only where that is three times as l
 CAUTION_WARD = 2.5               # the same in a ward: the law counts the inner part of a town as built up
 CAUTION_SMALL = 9.0              # never for the smaller roads: between fields they are posted 50 as often as 80
 CAUTION_TOWN = 9.0               # never in the middle of a small town, and never where the road has the name of a street
+QUARTER_M = 600.0                # the same for a numbered quarter, which only towns have
+BRIDGE_M = 400.0                 # nobody lives on a bridge that long, so the houses do not tell what it belongs to
 TOWN_M = 1200.0                  # that far from the node of a town one posted number in three says 60 or less, as in no other place
 SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
 
 
+_QUARTER = re.compile(r"^(to dan pho|tdp|khu pho|kp|khoi|khom)\b")
+
+
 class Centres(object):
-    """The middles of the cities and towns. The map knows few houses in small towns, but it knows the town."""
+    """The middles of the towns and of their quarters. The map knows few houses in small towns, but it knows the town."""
 
     CELL = 1500                  # about 1.6 km, more than TOWN_M
 
     def __init__(self, places):
         self.cells = {}
-        for lat, lon, kind, _ in places:
-            if kind in (base.PLACES["city"], base.PLACES["town"]):
-                self.cells.setdefault((lat // self.CELL, lon // self.CELL), []).append((lat, lon))
+        for lat, lon, kind, name in places:
+            reach = (TOWN_M if kind in (base.PLACES["city"], base.PLACES["town"])
+                     else QUARTER_M if _QUARTER.search(plain(name)) else 0.0)
+            if reach:
+                self.cells.setdefault((lat // self.CELL, lon // self.CELL), []).append(((lat, lon), reach))
 
     def near(self, point):
         row, column = int(point[0]) // self.CELL, int(point[1]) // self.CELL
-        return any(base.metres(point, centre) <= TOWN_M
+        return any(base.metres(point, centre) <= reach
                    for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1)
-                   for centre in self.cells.get((r, c), ()))
+                   for centre, reach in self.cells.get((r, c), ()))
 
 
 def zone_score(letters, road):
@@ -434,7 +441,7 @@ def zone_score(letters, road):
 def scores_along(road, centres):
     """[(from, to, score, caution)] for every stretch of 100 m."""
     parts = base.stretches(road.length, base.SAMPLE_M)
-    street = is_street_name(road.name)
+    street = is_street_name(road.name) or road.flags & base.F_BRIDGE and road.length >= BRIDGE_M
     found = []
     for index, (start, end) in enumerate(parts):
         letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]

@@ -295,6 +295,21 @@ class Zones(unittest.TestCase):
         self.assertLess(abs(pieces[1][0] - 4800), 200)
         self.assertLess(abs(pieces[1][1] - 7200), 200)
 
+    def test_a_numbered_quarter_belongs_to_a_town(self):
+        for name, expected in (("Tổ dân phố 4B", [2, 0, 2]), ("Khối 10", [2, 0, 2]), ("Thôn 13", [2])):
+            area = Map()
+            area.country.places.append(at(6000, 50) + (base.PLACES["quarter"], name))
+            road = area.road(line(0, 12000), cls=TRUNK, name="Quốc lộ 14")
+            area.work()
+            self.assertEqual([piece[3] for piece in kinds.pieces_of(road)], expected)
+
+    def test_a_long_bridge_is_not_outside(self):
+        area = Map()
+        road = area.road(line(0, 5000), cls=TRUNK, name="Quốc lộ 10", oneway=1, lanes=3)
+        bridge = area.road(line(5000, 7000), cls=TRUNK, name="Cầu Tân Đệ", oneway=1, lanes=3, flags=base.F_BRIDGE)
+        area.work()
+        self.assertEqual((area.kinds_of(road), area.kinds_of(bridge)), ([(2, 2)], [(2, 0)]))
+
     def test_a_national_road_with_the_name_of_a_street_is_not_outside(self):
         for name, expected in (("Đường Nguyễn Tất Thành", 0), ("Lê Lợi", 0), ("Đường 30 Tháng 4", 0), ("Quốc lộ 14", 2), ("", 2),
                                ("Đường tránh Buôn Hồ", 2), ("Đường Quản Lộ – Phụng Hiệp", 2), ("Đèo Phượng Hoàng", 2),
