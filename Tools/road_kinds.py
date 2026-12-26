@@ -148,7 +148,8 @@ class Road(object):
         self.oneway = oneway
         self.lanes = lanes
         self.width = width
-        self.speed = speed
+        # No sign says 87: the app takes such a road for one without a sign, so it needs its number by the law.
+        self.speed = speed if speed % 5 == 0 else 0
         self.flags = flags
         self.points = points
         self.name = name
@@ -894,13 +895,19 @@ def choose_roads(roads, strokes):
 def lines_of(strokes, roads, chosen):
     """[(class, way, zone, points)]: the pieces of one road with the same kind in one line."""
     lines = []
+
+    def add(kind, points, against):
+        # A street is followed from one end to the other, also where a two way piece of it brings us to the end of a one way road.
+        # The line of that one runs the way he may go all the same, or the app takes it for the other side.
+        lines.append(kind + (points[::-1] if against and kind[1] % 10 in (1, 2) else points,))
+
     for stroke in strokes:
-        points, kind = None, None
+        points, kind, against = None, None, False
         for index, turned in stroke:
             road = roads[index]
             if index not in chosen:
                 if points:
-                    lines.append(kind + (points,))
+                    add(kind, points, against)
                 points = None
                 continue
             pieces = pieces_of(road)
@@ -913,10 +920,10 @@ def lines_of(strokes, roads, chosen):
                     points.extend(part[1:])
                 else:
                     if points:
-                        lines.append(kind + (points,))
-                    points, kind = part, now
+                        add(kind, points, against)
+                    points, kind, against = part, now, turned
         if points:
-            lines.append(kind + (points,))
+            add(kind, points, against)
     return [line[:3] + (simplify(part, SIMPLIFY_M),) for line in join(lines) for part in in_lengths(line[3])]
 
 

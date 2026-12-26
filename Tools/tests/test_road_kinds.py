@@ -346,6 +346,22 @@ class WhatIsInTheFile(unittest.TestCase):
             area.road(line(1100, 2100), speed=second, name="Quang Trung")
             self.assertEqual([item[:3] for item in area.work()], expected)
 
+    def test_a_one_way_road_runs_the_way_he_may_go(self):
+        # The two way piece is drawn the other way round, so the street is followed from the far end of the one way piece.
+        area = Map()
+        area.town(-1000, 4000)
+        area.road(line(1000, 0), name="Võ Nguyên Giáp")
+        area.road(line(1000, 2000), oneway=1, lanes=2, name="Võ Nguyên Giáp")
+        lines = [points for _, way, _, points in area.work() if way == 2]
+        self.assertEqual([(points[0], points[-1]) for points in lines], [(at(1000, 0), at(2000, 0))])
+
+    def test_a_number_that_no_sign_has_counts_as_none(self):
+        for speed, expected in ((87, [(PRIMARY, 2, 1)]), (85, [])):
+            area = Map()
+            area.town(-1000, 4000)
+            area.road(line(0, 3000), oneway=1, lanes=2, speed=speed, name="Giải Phóng")
+            self.assertEqual([item[:3] for item in area.work()], expected)
+
     def test_a_road_of_which_nothing_is_known_needs_no_line(self):
         # But beside a road with another number it does, or it would get that one.
         for north, expected in ((3000, [(PRIMARY, 2, 0)]), (-25, [(PRIMARY, 2, 0), (TERTIARY, 0, 0)])):
