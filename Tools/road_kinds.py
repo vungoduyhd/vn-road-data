@@ -112,6 +112,10 @@ def name_key(name):
     return text
 
 
+# The road for the people beside an expressway. One runs on each side of it, but the two are no sides of one road.
+_FRONTAGE = re.compile(r"\b(gom|song hanh|dan sinh)\b")
+
+
 def is_street_name(name):
     """True for a name as streets have it: a person, a day, a place. Not for a number and not for "from here to there"."""
     text = name_key(name)
@@ -362,8 +366,9 @@ def mark_medians(roads):
             # big lanes of a national road, and those are posted 50 twice as often as 60.
             road.median = [(0.0, whole, 1 if road.lanes >= 2 else 0, 1)]
         else:
+            alone = [(0.0, whole, 0)]
             road.median = [(start, end, mark, mark)
-                           for start, end, mark in pairs.get(index) or [(0.0, whole, 0)]]
+                           for start, end, mark in (not _FRONTAGE.search(road.key) and pairs.get(index) or alone)]
 
 
 # --------------------------------------------------------------------------
@@ -387,14 +392,14 @@ CAUTION = 1.0                    # "outside" only where that is three times as l
 CAUTION_WARD = 2.5               # the same in a ward: the law counts the inner part of a town as built up
 CAUTION_SMALL = 9.0              # never for the smaller roads: between fields they are posted 50 as often as 80
 CAUTION_TOWN = 9.0               # never in the middle of a small town, and never where the road has the name of a street
-TOWN_M = 800.0                   # how far the middle of a town reaches from its node
+TOWN_M = 1200.0                  # that far from the node of a town one posted number in three says 60 or less, as in no other place
 SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
 
 
 class Centres(object):
     """The middles of the cities and towns. The map knows few houses in small towns, but it knows the town."""
 
-    CELL = 1000                  # about 1.1 km, more than TOWN_M
+    CELL = 1500                  # about 1.6 km, more than TOWN_M
 
     def __init__(self, places):
         self.cells = {}

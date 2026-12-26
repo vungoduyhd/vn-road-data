@@ -91,6 +91,11 @@ class Medians(unittest.TestCase):
     def test_streets_with_two_names_along_a_canal_are_no_pair(self):
         self.assertEqual(self.pair(30, "Hoàng Sa", "Trường Sa"), ([(1, 1)], [(1, 1)]))
 
+    def test_the_roads_for_the_people_beside_an_expressway_are_no_pair(self):
+        for name in ("Đường Gom Cao Tốc Pháp Vân - Cầu Giẽ", "Song Hành Cao Tốc"):
+            self.assertEqual(self.pair(50, name, name), ([(1, 1)], [(1, 1)]))
+            self.assertEqual(self.pair(50, name, name, lanes=2), ([(2, 1)], [(2, 1)]))
+
     def test_streets_a_block_apart_are_no_pair(self):
         self.assertEqual(self.pair(90, "", ""), ([(1, 1)], [(1, 1)]))
         self.assertEqual(self.pair(90), ([(1, 1)], [(1, 1)]))
@@ -278,8 +283,8 @@ class Zones(unittest.TestCase):
         area.work()
         pieces = kinds.pieces_of(road)
         self.assertEqual([piece[3] for piece in pieces], [2, 0, 2])
-        self.assertLess(abs(pieces[1][0] - 5200), 200)
-        self.assertLess(abs(pieces[1][1] - 6800), 200)
+        self.assertLess(abs(pieces[1][0] - 4800), 200)
+        self.assertLess(abs(pieces[1][1] - 7200), 200)
 
     def test_a_national_road_with_the_name_of_a_street_is_not_outside(self):
         for name, expected in (("Đường Nguyễn Tất Thành", 0), ("Lê Lợi", 0), ("Đường 30 Tháng 4", 0), ("Quốc lộ 14", 2), ("", 2),
