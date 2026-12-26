@@ -1,0 +1,243 @@
+Every road with a posted number
+  car
+    all                             17348 km  right  52.2  low  27.1  high  20.8     32190 roads  right  59.2  low  15.3  high  25.6
+    class living_street                24 km  right   8.2  low   0.0  high  91.8        85 roads  right   7.1  low   0.0  high  92.9
+    class primary                    3917 km  right  44.7  low  41.8  high  13.4      6397 roads  right  59.6  low  21.7  high  18.7
+    class primary_link                 19 km  right  46.7  low  12.0  high  41.3       255 roads  right  42.4  low   6.7  high  51.0
+    class residential                2156 km  right  55.1  low   3.5  high  41.4      8111 roads  right  63.9  low   1.7  high  34.4
+    class secondary                  3132 km  right  49.4  low  38.3  high  12.4      4843 roads  right  63.1  low  18.9  high  18.0
+    class secondary_link                6 km  right  50.2  low  11.4  high  38.4       136 roads  right  62.5  low   7.4  high  30.1
+    class tertiary                   2288 km  right  56.6  low  21.7  high  21.6      4766 roads  right  63.8  low  11.3  high  25.0
+    class tertiary_link                 7 km  right  29.6  low   7.7  high  62.7       115 roads  right  52.2  low   4.3  high  43.5
+    class trunk                      5500 km  right  56.6  low  22.4  high  21.0      6747 roads  right  49.9  low  26.7  high  23.3
+    class trunk_link                   49 km  right  39.2  low   9.8  high  51.0       427 roads  right  43.8  low  12.2  high  44.0
+    class unclassified                249 km  right  47.6  low  19.4  high  33.0       308 roads  right  47.1  low  15.6  high  37.3
+    half learned from                9050 km  right  52.6  low  26.4  high  20.9     17463 roads  right  60.9  low  14.2  high  24.9
+    half not learned from            8298 km  right  51.7  low  27.8  high  20.6     14727 roads  right  57.1  low  16.5  high  26.4
+    in a rural commune (xã)         10101 km  right  49.7  low  28.8  high  21.5     10201 roads  right  47.0  low  22.2  high  30.8
+    in a ward (phường)               7112 km  right  56.1  low  24.8  high  19.1     21867 roads  right  64.9  low  12.0  high  23.0
+    in neither of them                135 km  right  31.6  low  17.9  high  50.5       122 roads  right  42.6  low  10.7  high  46.7
+    one way line                     6179 km  right  49.3  low  25.6  high  25.1     15583 roads  right  57.1  low  14.2  high  28.7
+    town Biên Hòa                      63 km  right  34.2  low  13.0  high  52.8       170 roads  right  31.2  low   6.5  high  62.4
+    town Biên Hòa, one way line        36 km  right  16.5  low  13.1  high  70.4       119 roads  right  23.5  low   6.7  high  69.7
+    town Biên Hòa, two way line        27 km  right  58.1  low  13.0  high  28.9        51 roads  right  49.0  low   5.9  high  45.1
+    town Buôn Ma Thuột                 34 km  right  77.6  low  21.5  high   0.9        19 roads  right  73.7  low  15.8  high  10.5
+    town Buôn Ma Thuột, one way line       33 km  right  76.4  low  22.6  high   1.0        15 roads  right  66.7  low  20.0  high  13.3
+    town Buôn Ma Thuột, two way line        2 km  right 100.0  low   0.0  high   0.0         4 roads  right 100.0  low   0.0  high   0.0
+    town Cần Thơ                       31 km  right  55.6  low  24.8  high  19.6        76 roads  right  55.3  low  13.2  high  31.6
+    town Cần Thơ, one way line         20 km  right  63.9  low  32.2  high   3.9        38 roads  right  81.6  low  13.2  high   5.3
+    town Cần Thơ, two way line         11 km  right  40.9  low  11.6  high  47.5        38 roads  right  28.9  low  13.2  high  57.9
+    town Huế                            7 km  right  84.3  low   0.0  high  15.7        18 roads  right  66.7  low   0.0  high  33.3
+    town Huế, one way line              2 km  right  68.8  low   0.0  high  31.2         6 roads  right  33.3  low   0.0  high  66.7
+    town Huế, two way line              5 km  right  89.0  low   0.0  high  11.0        12 roads  right  83.3  low   0.0  high  16.7
+    town Hà Nội                      1154 km  right  81.3  low   6.9  high  11.8      8489 roads  right  82.7  low   6.2  high  11.0
+    town Hà Nội, one way line         588 km  right  77.7  low   6.5  high  15.8      4694 roads  right  83.7  low   3.5  high  12.7
+    town Hà Nội, two way line         565 km  right  85.0  low   7.3  high   7.7      3795 roads  right  81.5  low   9.6  high   9.0
+    town Hải Phòng                    287 km  right  23.3  low  10.4  high  66.2       629 roads  right  18.8  low   7.6  high  73.6
+    town Hải Phòng, one way line      122 km  right  33.2  low  22.0  high  44.8       304 roads  right  27.6  low  14.5  high  57.9
+    town Hải Phòng, two way line      165 km  right  16.0  low   1.9  high  82.1       325 roads  right  10.5  low   1.2  high  88.3
+    town Nha Trang                     36 km  right  79.5  low  12.3  high   8.2       113 roads  right  77.9  low   3.5  high  18.6
+    town Nha Trang, one way line       33 km  right  82.0  low  13.3  high   4.7       106 roads  right  81.1  low   3.8  high  15.1
+    town Nha Trang, two way line        3 km  right  49.7  low   0.0  high  50.3         7 roads  right  28.6  low   0.0  high  71.4
+    town Sài Gòn                      908 km  right  57.3  low  10.1  high  32.6      4307 roads  right  55.8  low   9.3  high  34.9
+    town Sài Gòn, one way line        641 km  right  51.8  low  13.9  high  34.3      3193 roads  right  52.2  low  12.0  high  35.8
+    town Sài Gòn, two way line        267 km  right  70.4  low   1.0  high  28.5      1114 roads  right  66.0  low   1.6  high  32.4
+    town Vinh                          23 km  right  55.1  low  21.8  high  23.1        26 roads  right  38.5  low  34.6  high  26.9
+    town Vinh, one way line             8 km  right  89.1  low  10.9  high   0.0         8 roads  right  75.0  low  25.0  high   0.0
+    town Vinh, two way line            15 km  right  36.2  low  27.9  high  35.9        18 roads  right  22.2  low  38.9  high  38.9
+    town Đà Nẵng                      473 km  right  89.4  low   0.8  high   9.8      1764 roads  right  87.2  low   0.7  high  12.1
+    town Đà Nẵng, one way line         82 km  right  74.9  low   0.2  high  24.9       314 roads  right  67.2  low   1.0  high  31.8
+    town Đà Nẵng, two way line        391 km  right  92.4  low   1.0  high   6.6      1450 roads  right  91.6  low   0.6  high   7.8
+    two way line                    11169 km  right  53.8  low  27.9  high  18.3     16607 roads  right  61.1  low  16.3  high  22.6
+    zone built up                    6758 km  right  60.3  low  12.4  high  27.3         1 roads  right   0.0  low   0.0  high   0.0
+    zone open, lower number          6705 km  right  34.5  low  57.5  high   8.0         1 roads  right   0.0  low   0.0  high   0.0
+    zone outside                     3885 km  right  68.6  low   0.2  high  31.3         1 roads  right   0.0  low   0.0  high   0.0
+    by how much (km/h: percent of the km): -30: 13.0, -20: 5.1, -10: 8.8, +0: 52.2, +10: 11.6, +20: 5.5, +30: 3.1, +40: 0.3
+  motorbike
+    all                             17023 km  right  57.3  low  26.8  high  15.9     31209 roads  right  62.2  low  14.6  high  23.2
+    class living_street                24 km  right   8.2  low   0.0  high  91.8        85 roads  right   7.1  low   0.0  high  92.9
+    class primary                    3847 km  right  46.7  low  41.7  high  11.6      6243 roads  right  60.6  low  21.3  high  18.1
+    class primary_link                 19 km  right  46.6  low  12.0  high  41.5       251 roads  right  42.2  low   6.4  high  51.4
+    class residential                2153 km  right  55.0  low   3.5  high  41.5      8107 roads  right  63.9  low   1.7  high  34.4
+    class secondary                  3130 km  right  49.4  low  38.3  high  12.4      4833 roads  right  63.2  low  18.9  high  17.9
+    class secondary_link                6 km  right  50.1  low  11.2  high  38.6       134 roads  right  62.7  low   6.7  high  30.6
+    class tertiary                   2277 km  right  56.8  low  21.8  high  21.4      4688 roads  right  64.5  low  11.5  high  24.0
+    class tertiary_link                 7 km  right  29.8  low   7.8  high  62.4       114 roads  right  52.6  low   4.4  high  43.0
+    class trunk                      5270 km  right  71.9  low  21.5  high   6.6      6087 roads  right  62.4  low  25.2  high  12.4
+    class trunk_link                   42 km  right  35.7  low   8.4  high  55.9       364 roads  right  44.8  low   8.5  high  46.7
+    class unclassified                249 km  right  47.7  low  19.5  high  32.9       303 roads  right  47.9  low  15.8  high  36.3
+    half learned from                8885 km  right  58.0  low  26.2  high  15.8     16953 roads  right  63.4  low  13.6  high  23.0
+    half not learned from            8138 km  right  56.6  low  27.5  high  15.9     14256 roads  right  60.6  low  15.9  high  23.5
+    in a rural commune (xã)         10022 km  right  57.5  low  29.0  high  13.5     10052 roads  right  54.5  low  22.3  high  23.2
+    in a ward (phường)               6867 km  right  56.8  low  23.8  high  19.4     21040 roads  right  65.8  low  11.0  high  23.2
+    in neither of them                133 km  right  69.8  low  18.1  high  12.1       117 roads  right  65.0  low  11.1  high  23.9
+    one way line                     5863 km  right  57.4  low  24.4  high  18.2     14632 roads  right  61.6  low  12.8  high  25.6
+    town Biên Hòa                      62 km  right  34.8  low  13.3  high  52.0       154 roads  right  34.4  low   7.1  high  58.4
+    town Biên Hòa, one way line        35 km  right  17.0  low  13.5  high  69.5       103 roads  right  27.2  low   7.8  high  65.0
+    town Biên Hòa, two way line        27 km  right  58.1  low  13.0  high  28.9        51 roads  right  49.0  low   5.9  high  45.1
+    town Buôn Ma Thuột                 34 km  right  77.6  low  21.5  high   0.9        19 roads  right  73.7  low  15.8  high  10.5
+    town Buôn Ma Thuột, one way line       33 km  right  76.4  low  22.6  high   1.0        15 roads  right  66.7  low  20.0  high  13.3
+    town Buôn Ma Thuột, two way line        2 km  right 100.0  low   0.0  high   0.0         4 roads  right 100.0  low   0.0  high   0.0
+    town Cần Thơ                       31 km  right  55.6  low  24.8  high  19.6        76 roads  right  55.3  low  13.2  high  31.6
+    town Cần Thơ, one way line         20 km  right  63.9  low  32.2  high   3.9        38 roads  right  81.6  low  13.2  high   5.3
+    town Cần Thơ, two way line         11 km  right  40.9  low  11.6  high  47.5        38 roads  right  28.9  low  13.2  high  57.9
+    town Huế                            7 km  right  84.3  low   0.0  high  15.7        18 roads  right  66.7  low   0.0  high  33.3
+    town Huế, one way line              2 km  right  68.8  low   0.0  high  31.2         6 roads  right  33.3  low   0.0  high  66.7
+    town Huế, two way line              5 km  right  89.0  low   0.0  high  11.0        12 roads  right  83.3  low   0.0  high  16.7
+    town Hà Nội                      1123 km  right  81.5  low   6.5  high  12.0      8401 roads  right  82.8  low   6.1  high  11.2
+    town Hà Nội, one way line         561 km  right  77.3  low   6.2  high  16.5      4615 roads  right  83.7  low   3.4  high  13.0
+    town Hà Nội, two way line         561 km  right  85.6  low   6.8  high   7.5      3786 roads  right  81.7  low   9.4  high   9.0
+    town Hải Phòng                    279 km  right  21.7  low  10.7  high  67.6       611 roads  right  17.8  low   7.9  high  74.3
+    town Hải Phòng, one way line      114 km  right  29.9  low  23.5  high  46.6       286 roads  right  26.2  low  15.4  high  58.4
+    town Hải Phòng, two way line      165 km  right  16.0  low   1.9  high  82.1       325 roads  right  10.5  low   1.2  high  88.3
+    town Nha Trang                     36 km  right  79.5  low  12.3  high   8.2       113 roads  right  77.9  low   3.5  high  18.6
+    town Nha Trang, one way line       33 km  right  82.0  low  13.3  high   4.7       106 roads  right  81.1  low   3.8  high  15.1
+    town Nha Trang, two way line        3 km  right  49.7  low   0.0  high  50.3         7 roads  right  28.6  low   0.0  high  71.4
+    town Sài Gòn                      786 km  right  60.0  low   4.0  high  36.0      3736 roads  right  57.9  low   4.9  high  37.2
+    town Sài Gòn, one way line        520 km  right  54.6  low   5.6  high  39.8      2627 roads  right  54.4  low   6.3  high  39.3
+    town Sài Gòn, two way line        266 km  right  70.6  low   1.0  high  28.4      1109 roads  right  66.1  low   1.6  high  32.3
+    town Vinh                          23 km  right  62.9  low  28.4  high   8.7        26 roads  right  50.0  low  26.9  high  23.1
+    town Vinh, one way line             8 km  right  89.1  low  10.9  high   0.0         8 roads  right  75.0  low  25.0  high   0.0
+    town Vinh, two way line            15 km  right  48.3  low  38.2  high  13.6        18 roads  right  38.9  low  27.8  high  33.3
+    town Đà Nẵng                      473 km  right  89.4  low   0.8  high   9.8      1763 roads  right  87.2  low   0.7  high  12.1
+    town Đà Nẵng, one way line         82 km  right  74.8  low   0.2  high  25.0       313 roads  right  67.1  low   1.0  high  31.9
+    town Đà Nẵng, two way line        391 km  right  92.4  low   1.0  high   6.6      1450 roads  right  91.6  low   0.6  high   7.8
+    two way line                    11160 km  right  57.2  low  28.1  high  14.7     16577 roads  right  62.6  low  16.3  high  21.1
+    zone built up                    6652 km  right  60.3  low  12.1  high  27.5         1 roads  right   0.0  low   0.0  high   0.0
+    zone open, lower number          6529 km  right  34.7  low  57.1  high   8.2         1 roads  right   0.0  low   0.0  high   0.0
+    zone outside                     3842 km  right  90.5  low   0.8  high   8.8         1 roads  right   0.0  low   0.0  high   0.0
+    by how much (km/h: percent of the km): -20: 0.3, -10: 26.5, +0: 57.3, +10: 10.7, +20: 3.4, +30: 1.5, +40: 0.2
+
+Only where the posted number is one that the law can give (50, 60, 80, 90): elsewhere only a sign can know it
+  car
+    all                             15413 km  right  58.7  low  29.3  high  11.9     27517 roads  right  69.2  low  16.8  high  14.0
+    class living_street                 2 km  right 100.0  low   0.0  high   0.0         6 roads  right 100.0  low   0.0  high   0.0
+    class primary                    3749 km  right  46.7  low  42.5  high  10.8      6084 roads  right  62.7  low  21.5  high  15.8
+    class primary_link                 18 km  right  50.5  low  12.2  high  37.3       235 roads  right  46.0  low   6.8  high  47.2
+    class residential                1313 km  right  90.4  low   5.7  high   3.8      5607 roads  right  92.4  low   2.5  high   5.1
+    class secondary                  2854 km  right  54.2  low  40.8  high   5.1      4397 roads  right  69.5  low  20.2  high  10.3
+    class secondary_link                5 km  right  64.2  low  14.6  high  21.2       122 roads  right  69.7  low   8.2  high  22.1
+    class tertiary                   1924 km  right  67.3  low  25.2  high   7.5      4048 roads  right  75.1  low  13.1  high  11.9
+    class tertiary_link                 4 km  right  50.4  low  13.2  high  36.4        92 roads  right  65.2  low   5.4  high  29.3
+    class trunk                      5344 km  right  58.3  low  21.6  high  20.1      6405 roads  right  52.6  low  25.6  high  21.9
+    class trunk_link                   35 km  right  55.0  low  13.7  high  31.3       337 roads  right  55.5  low  15.4  high  29.1
+    class unclassified                164 km  right  72.3  low  27.5  high   0.3       184 roads  right  78.8  low  20.1  high   1.1
+    half learned from                8005 km  right  59.5  low  28.6  high  11.8     14993 roads  right  70.9  low  15.4  high  13.7
+    half not learned from            7408 km  right  57.9  low  30.1  high  12.0     12524 roads  right  67.2  low  18.5  high  14.3
+    in a rural commune (xã)          9115 km  right  55.1  low  31.3  high  13.6      8519 roads  right  56.3  low  25.7  high  18.0
+    in a ward (phường)               6177 km  right  64.5  low  26.6  high   8.8     18893 roads  right  75.2  low  12.8  high  12.0
+    in neither of them                121 km  right  35.3  low  19.1  high  45.6       105 roads  right  49.5  low  11.4  high  39.0
+    one way line                     5807 km  right  52.5  low  25.2  high  22.3     14287 roads  right  62.3  low  13.9  high  23.8
+    town Biên Hòa                      48 km  right  44.4  low  16.4  high  39.2       122 roads  right  43.4  low   8.2  high  48.4
+    town Biên Hòa, one way line        29 km  right  20.4  low  15.1  high  64.5        93 roads  right  30.1  low   7.5  high  62.4
+    town Biên Hòa, two way line        19 km  right  81.7  low  18.3  high   0.1        29 roads  right  86.2  low  10.3  high   3.4
+    town Buôn Ma Thuột                 34 km  right  78.3  low  21.7  high   0.0        17 roads  right  82.4  low  17.6  high   0.0
+    town Buôn Ma Thuột, one way line       32 km  right  77.1  low  22.9  high   0.0        13 roads  right  76.9  low  23.1  high   0.0
+    town Buôn Ma Thuột, two way line        2 km  right 100.0  low   0.0  high   0.0         4 roads  right 100.0  low   0.0  high   0.0
+    town Cần Thơ                       25 km  right  69.4  low  30.6  high   0.0        51 roads  right  82.4  low  17.6  high   0.0
+    town Cần Thơ, one way line         19 km  right  66.7  low  33.3  high   0.0        35 roads  right  88.6  low  11.4  high   0.0
+    town Cần Thơ, two way line          6 km  right  77.9  low  22.1  high   0.0        16 roads  right  68.8  low  31.2  high   0.0
+    town Huế                            6 km  right 100.0  low   0.0  high   0.0        12 roads  right 100.0  low   0.0  high   0.0
+    town Huế, one way line              1 km  right 100.0  low   0.0  high   0.0         2 roads  right 100.0  low   0.0  high   0.0
+    town Huế, two way line              5 km  right 100.0  low   0.0  high   0.0        10 roads  right 100.0  low   0.0  high   0.0
+    town Hà Nội                      1090 km  right  86.0  low   7.0  high   7.0      8085 roads  right  86.9  low   6.5  high   6.7
+    town Hà Nội, one way line         564 km  right  81.1  low   6.2  high  12.7      4595 roads  right  85.5  low   3.5  high  11.0
+    town Hà Nội, two way line         526 km  right  91.3  low   7.8  high   0.8      3490 roads  right  88.6  low  10.4  high   1.0
+    town Hải Phòng                    111 km  right  60.2  low  21.8  high  18.0       223 roads  right  52.9  low  18.4  high  28.7
+    town Hải Phòng, one way line       82 km  right  49.6  low  25.9  high  24.5       185 roads  right  45.4  low  20.0  high  34.6
+    town Hải Phòng, two way line       30 km  right  89.4  low  10.6  high   0.0        38 roads  right  89.5  low  10.5  high   0.0
+    town Nha Trang                     34 km  right  84.7  low  13.1  high   2.2       103 roads  right  85.4  low   3.9  high  10.7
+    town Nha Trang, one way line       33 km  right  84.1  low  13.6  high   2.3       101 roads  right  85.1  low   4.0  high  10.9
+    town Nha Trang, two way line        1 km  right 100.0  low   0.0  high   0.0         2 roads  right 100.0  low   0.0  high   0.0
+    town Sài Gòn                      792 km  right  65.7  low  10.9  high  23.4      3706 roads  right  64.8  low   9.9  high  25.2
+    town Sài Gòn, one way line        599 km  right  55.5  low  13.9  high  30.6      2910 roads  right  57.3  low  12.0  high  30.7
+    town Sài Gòn, two way line        192 km  right  97.6  low   1.4  high   0.9       796 roads  right  92.3  low   2.3  high   5.4
+    town Vinh                          18 km  right  71.7  low  28.3  high   0.0        19 roads  right  52.6  low  47.4  high   0.0
+    town Vinh, one way line             8 km  right  89.1  low  10.9  high   0.0         8 roads  right  75.0  low  25.0  high   0.0
+    town Vinh, two way line             9 km  right  56.5  low  43.5  high   0.0        11 roads  right  36.4  low  63.6  high   0.0
+    town Đà Nẵng                      441 km  right  95.9  low   0.9  high   3.2      1629 roads  right  94.5  low   0.7  high   4.8
+    town Đà Nẵng, one way line         76 km  right  81.4  low   0.3  high  18.4       289 roads  right  73.0  low   1.0  high  26.0
+    town Đà Nẵng, two way line        365 km  right  98.9  low   1.0  high   0.0      1340 roads  right  99.1  low   0.7  high   0.2
+    two way line                     9606 km  right  62.5  low  31.8  high   5.7     13230 roads  right  76.7  low  19.9  high   3.4
+    zone built up                    5318 km  right  76.6  low  14.2  high   9.2         1 roads  right   0.0  low   0.0  high   0.0
+    zone open, lower number          6293 km  right  36.7  low  59.8  high   3.5         1 roads  right   0.0  low   0.0  high   0.0
+    zone outside                     3802 km  right  70.1  low   0.2  high  29.7         1 roads  right   0.0  low   0.0  high   0.0
+    by how much (km/h: percent of the km): -30: 14.6, -20: 5.4, -10: 9.3, +0: 58.7, +10: 7.4, +20: 2.5, +30: 1.8, +40: 0.2
+  motorbike
+    all                             15128 km  right  64.4  low  28.9  high   6.6     26685 roads  right  72.6  low  16.1  high  11.3
+    class living_street                 2 km  right 100.0  low   0.0  high   0.0         6 roads  right 100.0  low   0.0  high   0.0
+    class primary                    3684 km  right  48.7  low  42.3  high   9.0      5959 roads  right  63.5  low  21.4  high  15.1
+    class primary_link                 18 km  right  50.2  low  12.2  high  37.6       232 roads  right  45.7  low   6.5  high  47.8
+    class residential                1311 km  right  90.4  low   5.7  high   3.8      5605 roads  right  92.4  low   2.5  high   5.1
+    class secondary                  2852 km  right  54.2  low  40.8  high   5.0      4391 roads  right  69.5  low  20.2  high  10.3
+    class secondary_link                5 km  right  64.2  low  14.4  high  21.4       120 roads  right  70.0  low   7.5  high  22.5
+    class tertiary                   1921 km  right  67.3  low  25.3  high   7.4      4027 roads  right  75.1  low  13.1  high  11.7
+    class tertiary_link                 4 km  right  50.4  low  13.2  high  36.4        92 roads  right  65.2  low   5.4  high  29.3
+    class trunk                      5138 km  right  73.5  low  20.3  high   6.2      5786 roads  right  65.0  low  23.7  high  11.4
+    class trunk_link                   29 km  right  51.3  low  12.0  high  36.6       283 roads  right  57.6  low  11.0  high  31.4
+    class unclassified                164 km  right  72.3  low  27.5  high   0.3       184 roads  right  78.8  low  20.1  high   1.1
+    half learned from                7861 km  right  65.4  low  28.3  high   6.3     14525 roads  right  73.9  low  14.7  high  11.4
+    half not learned from            7267 km  right  63.3  low  29.7  high   7.0     12160 roads  right  71.0  low  17.8  high  11.2
+    in a rural commune (xã)          9053 km  right  63.5  low  31.2  high   5.2      8387 roads  right  64.9  low  25.6  high   9.6
+    in a ward (phường)               5954 km  right  65.5  low  25.7  high   8.9     18193 roads  right  76.1  low  11.8  high  12.1
+    in neither of them                121 km  right  77.1  low  19.1  high   3.8       105 roads  right  72.4  low  11.4  high  16.2
+    one way line                     5531 km  right  60.7  low  24.1  high  15.3     13482 roads  right  66.6  low  12.5  high  20.9
+    town Biên Hòa                      48 km  right  44.8  low  16.5  high  38.7       113 roads  right  46.9  low   8.8  high  44.2
+    town Biên Hòa, one way line        29 km  right  20.6  low  15.3  high  64.0        84 roads  right  33.3  low   8.3  high  58.3
+    town Biên Hòa, two way line        19 km  right  81.7  low  18.3  high   0.1        29 roads  right  86.2  low  10.3  high   3.4
+    town Buôn Ma Thuột                 34 km  right  78.3  low  21.7  high   0.0        17 roads  right  82.4  low  17.6  high   0.0
+    town Buôn Ma Thuột, one way line       32 km  right  77.1  low  22.9  high   0.0        13 roads  right  76.9  low  23.1  high   0.0
+    town Buôn Ma Thuột, two way line        2 km  right 100.0  low   0.0  high   0.0         4 roads  right 100.0  low   0.0  high   0.0
+    town Cần Thơ                       25 km  right  69.4  low  30.6  high   0.0        51 roads  right  82.4  low  17.6  high   0.0
+    town Cần Thơ, one way line         19 km  right  66.7  low  33.3  high   0.0        35 roads  right  88.6  low  11.4  high   0.0
+    town Cần Thơ, two way line          6 km  right  77.9  low  22.1  high   0.0        16 roads  right  68.8  low  31.2  high   0.0
+    town Huế                            6 km  right 100.0  low   0.0  high   0.0        12 roads  right 100.0  low   0.0  high   0.0
+    town Huế, one way line              1 km  right 100.0  low   0.0  high   0.0         2 roads  right 100.0  low   0.0  high   0.0
+    town Huế, two way line              5 km  right 100.0  low   0.0  high   0.0        10 roads  right 100.0  low   0.0  high   0.0
+    town Hà Nội                      1059 km  right  86.4  low   6.6  high   7.1      7997 roads  right  86.9  low   6.3  high   6.8
+    town Hà Nội, one way line         537 km  right  80.8  low   5.8  high  13.3      4516 roads  right  85.5  low   3.3  high  11.2
+    town Hà Nội, two way line         522 km  right  92.0  low   7.3  high   0.6      3481 roads  right  88.8  low  10.2  high   1.0
+    town Hải Phòng                    103 km  right  58.6  low  23.5  high  17.9       206 roads  right  52.9  low  19.9  high  27.2
+    town Hải Phòng, one way line       74 km  right  46.2  low  28.7  high  25.1       168 roads  right  44.6  low  22.0  high  33.3
+    town Hải Phòng, two way line       30 km  right  89.4  low  10.6  high   0.0        38 roads  right  89.5  low  10.5  high   0.0
+    town Nha Trang                     34 km  right  84.7  low  13.1  high   2.2       103 roads  right  85.4  low   3.9  high  10.7
+    town Nha Trang, one way line       33 km  right  84.1  low  13.6  high   2.3       101 roads  right  85.1  low   4.0  high  10.9
+    town Nha Trang, two way line        1 km  right 100.0  low   0.0  high   0.0         2 roads  right 100.0  low   0.0  high   0.0
+    town Sài Gòn                      683 km  right  68.9  low   4.6  high  26.5      3235 roads  right  66.9  low   5.4  high  27.7
+    town Sài Gòn, one way line        492 km  right  57.7  low   5.8  high  36.5      2442 roads  right  58.6  low   6.4  high  35.0
+    town Sài Gòn, two way line        192 km  right  97.9  low   1.4  high   0.7       793 roads  right  92.4  low   2.3  high   5.3
+    town Vinh                          18 km  right  81.7  low  18.3  high   0.0        19 roads  right  68.4  low  31.6  high   0.0
+    town Vinh, one way line             8 km  right  89.1  low  10.9  high   0.0         8 roads  right  75.0  low  25.0  high   0.0
+    town Vinh, two way line             9 km  right  75.3  low  24.7  high   0.0        11 roads  right  63.6  low  36.4  high   0.0
+    town Đà Nẵng                      440 km  right  95.9  low   0.9  high   3.2      1628 roads  right  94.5  low   0.7  high   4.8
+    town Đà Nẵng, one way line         75 km  right  81.3  low   0.3  high  18.5       288 roads  right  72.9  low   1.0  high  26.0
+    town Đà Nẵng, two way line        365 km  right  98.9  low   1.0  high   0.0      1340 roads  right  99.1  low   0.7  high   0.2
+    two way line                     9597 km  right  66.6  low  31.8  high   1.7     13203 roads  right  78.6  low  19.8  high   1.6
+    zone built up                    5227 km  right  76.8  low  14.0  high   9.3         1 roads  right   0.0  low   0.0  high   0.0
+    zone open, lower number          6130 km  right  37.0  low  59.5  high   3.5         1 roads  right   0.0  low   0.0  high   0.0
+    zone outside                     3771 km  right  91.8  low   0.0  high   8.1         1 roads  right   0.0  low   0.0  high   0.0
+    by how much (km/h: percent of the km): -10: 28.9, +0: 64.4, +10: 6.4, +20: 0.2
+
+Zone by itself (posted 50 without a median or 60 with one: built up; 80 without, 80 or 90 with one: outside), km
+    half learned from      posted says built up: tool says built up  62.5 %, open  34.3 %, outside   3.2 %  (3605 km)
+    half learned from      posted says outside:  tool says built up   6.6 %, open  44.1 %, outside  49.3 %  (3021 km)
+    half not learned from  posted says built up: tool says built up  59.4 %, open  35.2 %, outside   5.4 %  (3024 km)
+    half not learned from  posted says outside:  tool says built up   7.5 %, open  41.6 %, outside  50.9 %  (3156 km)
+Median by itself (posted 50 or 60 where the tool is sure of built up), km
+    posted 50: tool says no median  84.6 %, median or two lanes one way  15.4 %  (3117 km)
+    posted 60: tool says no median  18.1 %, median or two lanes one way  81.9 %  (1726 km)
+
+Posted number (km) by what the tool takes the road for: car number by the law
+  posted  15: law 50:     8  law 60:     0  law 80:     0  law 90:     0
+  posted  20: law 50:   220  law 60:     7  law 80:    17  law 90:     0
+  posted  30: law 50:   410  law 60:    34  law 80:     1  law 90:     1
+  posted  35: law 50:     4  law 60:     3  law 80:     0  law 90:     0
+  posted  40: law 50:   844  law 60:   133  law 80:     3  law 90:     8
+  posted  45: law 50:     5  law 60:     0  law 80:     0  law 90:     0
+  posted  50: law 50:  3836  law 60:   708  law 80:   156  law 90:    36
+  posted  60: law 50:  1421  law 60:  2550  law 80:   383  law 90:   123
+  posted  70: law 50:    52  law 60:   107  law 80:    29  law 90:    25
+  posted  80: law 50:  1707  law 60:   834  law 80:  2335  law 90:   432
+  posted  90: law 50:    12  law 60:   543  law 80:     6  law 90:   330
+  posted 100: law 50:     3  law 60:     5  law 80:     0  law 90:     0
+  posted 120: law 50:     7  law 60:     0  law 80:     0  law 90:     0

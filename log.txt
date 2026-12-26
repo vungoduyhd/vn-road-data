@@ -1,0 +1,30 @@
+map of 2026-12-25T21:21:35Z
+total 2170888
+-rw-r--r-- 1 runner runner  144895483 Dec 26 14:47 communes.geojsonseq
+-rw-r--r-- 1 runner runner   11178790 Dec 26 14:47 communes.osm.pbf
+-rw-r--r-- 1 runner runner  299853797 Dec 26 14:47 houses.opl
+-rw-r--r-- 1 runner runner  197763777 Dec 26 14:47 land.geojsonseq
+-rw-r--r-- 1 runner runner   28804471 Dec 26 14:47 land.osm.pbf
+-rw-r--r-- 1 runner runner  358348839 Dec 26 14:46 map.osm.pbf
+-rw-r--r-- 1 runner runner   17408271 Dec 26 14:47 nodes.opl
+-rw-r--r-- 1 runner runner 1164709794 Dec 26 14:46 roads.opl
+  146 s  243089 roads
+  149 s  houses and shops
+  165 s  land
+  186 s  communes
+  216 s  surroundings
+    9 s  243089 roads
+   32 s  medians
+   34 s  104736 strokes
+   40 s  zones
+   51 s  links and roundabouts
+   60 s  106609 roads chosen
+   70 s  67341 lines, 5.50 MB
+   71 s  measured
+total 26316
+-rw-r--r-- 1 runner runner     3765 Dec 26 14:51 counts.txt
+-rw-r--r-- 1 runner runner  5000350 Dec 26 14:52 kinds.tsv
+-rw-r--r-- 1 runner runner      847 Dec 26 14:52 log.txt
+-rw-r--r-- 1 runner runner    30469 Dec 26 14:52 measured.txt
+-rw-r--r-- 1 runner runner 16400508 Dec 26 14:51 road_base.txt.xz
+-rw-r--r-- 1 runner runner  5497461 Dec 26 14:52 vn.wnroads

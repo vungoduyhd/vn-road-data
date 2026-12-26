@@ -1,0 +1,123 @@
+  166742  big roads
+    2598  commune level 6 kind 2
+     709  commune level 6 kind 1
+     292  commune level 8 kind 2
+     227  commune level 8 kind 1
+      22  commune level 8 kind 3
+      10  commune level 6 kind 4
+ 1281998  houses
+   39773  land water
+   23687  land wood
+   23477  land farmland
+   19303  land residential
+    8453  land grassland
+    4791  land forest
+    4173  land wetland
+    3623  land orchard
+    3339  land commercial
+    2808  land industrial
+    1384  land scrub
+     702  land retail
+     653  land meadow
+     602  land aquaculture
+     362  land farmyard
+     233  land heath
+     204  land plant_nursery
+     130  land salt_pond
+    8886  place village
+    4433  place neighbourhood
+    3418  place hamlet
+    3404  place quarter
+    1290  place town
+    1152  place suburb
+     138  place city
+     119  place locality
+      12  place isolated_dwelling
+   98538  shops
+     654  sign yes
+      90  sign maxspeed
+      15  sign city_limit
+       4  sign hazard
+       3  sign P.102: Wrong way
+       3  sign VN:102
+       3  sign W.245a: Slow down
+       3  sign stop
+       2  sign Cấm ô tô rẽ trái từ 6:00AM đến 22:00PM
+       2  sign Go straight/ Turn right
+       2  sign W.227: Construction site ahead
+       2  sign distance_marker
+       2  sign maxheight
+       2  sign motorcycle:conditional=no @ (displacemen
+       2  sign overtaking
+       1  sign Go straight/ Turn left
+       1  sign I.423b: Pedestrian crossing
+       1  sign IE.466: Show one-way exit diagrams at al
+       1  sign Junction
+       1  sign P.123a: No left turn
+       1  sign R.302a: Keep right
+       1  sign VI:W.210
+       1  sign VN:302a
+       1  sign VN:401,127[60]
+       1  sign VN:402
+       1  sign VN:P.102
+       1  sign VN:P.103c
+       1  sign VN:P.130
+       1  sign VN:R.420
+       1  sign W.207b: Road junction with priority
+       1  sign W.208: Give way
+       1  sign W.221b: Road bump
+       1  sign W.247: Attention to the parked car
+       1  sign give_way
+       1  sign residential
+       1  sign signal
+       1  sign Đi chậm
+       1  sign ⬅️ or ⬆️
+   76347  small roads
+   58658  small roads close beside a big one
+   24208  tag lit=yes
+    5824  tag motorcycle=no
+    3239  tag junction=roundabout
+    3040  tag sidewalk=no
+    2110  tag lit=no
+    1269  tag sidewalk=right
+    1226  tag motorcycle=yes
+    1223  tag maxspeed:type=VN:urban
+    1147  tag sidewalk=both
+     388  tag motorroad=yes
+     326  tag maxspeed:type=sign
+     276  tag maxspeed:motorcycle=70
+     189  tag maxspeed:motorcycle=60
+     170  tag motorcycle=designated
+     146  tag expressway=yes
+     134  tag maxspeed:motorcycle=50
+      54  tag maxspeed:type=VN:rural
+      53  tag sidewalk=separate
+      46  tag motorcycle=use_sidepath
+      43  tag separation:left=jersey_barrier
+      35  tag sidewalk=left
+      24  tag lit=24/7
+      23  tag divider=solid_line
+      20  tag source:maxspeed=sign
+      19  tag junction=circular
+      11  tag motorcycle=|yes|yes
+       8  tag maxspeed:motorcycle=80
+       7  tag source:maxspeed=VN:urban
+       5  tag maxspeed:type=CN:urban
+       4  tag sidewalk=yes
+       3  tag motorcycle=no|yes|yes
+       2  tag junction=mini_roundabout
+       2  tag lit=yes/automatic/24/7
+       2  tag maxspeed:motorcycle=40
+       2  tag motorcycle=destination
+       2  tag motorcycle=yes|yes
+       2  tag motorcycle=yes|yes|yes|yes|designated
+       2  tag motorroad=no
+       1  tag divider=dashed_line
+       1  tag divider=double_solid_yellow
+       1  tag dual_carriageway=no
+       1  tag junction=jughandle
+       1  tag junction=rounadabout
+       1  tag junction=roundbout
+       1  tag motorcycle=no|no|yes
+       1  tag placement=left_of:4
+     266  ways without a usable shape
