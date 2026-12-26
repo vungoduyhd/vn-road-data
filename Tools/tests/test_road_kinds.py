@@ -54,7 +54,7 @@ class Map(object):
     def work(self):
         for road in self.country.roads:
             road.around = self.letters(road)
-        strokes, _ = kinds.work_out(self.country)
+        strokes = kinds.work_out(self.country)
         return kinds.lines_of(strokes, self.country.roads, kinds.choose_roads(self.country.roads, strokes))
 
     def kinds_of(self, road):
@@ -125,15 +125,24 @@ class Medians(unittest.TestCase):
             area.work()
             self.assertEqual(area.kinds_of(middle), [(expected, 1)])
 
-    def test_unknown_lanes_count_as_two_only_where_nearly_all_have_two(self):
-        for wide, expected in ((40, 2), (30, 1)):
-            area = Map()
-            area.town(-1000, 4000, -1000, 60000)
-            for i in range(40):
-                area.road(line(0, 1000, north=2000 + 300 * i), oneway=1, lanes=3 if i < wide else 1, name="S%d" % i)
-            unknown = area.road(line(0, 1000), oneway=1, name="Không Rõ")
-            area.work()
-            self.assertEqual(area.kinds_of(unknown), [(expected, 1)])
+    def test_lanes_nobody_has_written_down_are_one(self):
+        # However many streets around it have three: lanes are written down on wide streets.
+        area = Map()
+        area.town(-1000, 4000, -1000, 60000)
+        for i in range(40):
+            area.road(line(0, 1000, north=2000 + 300 * i), oneway=1, lanes=3, name="S%d" % i)
+        unknown = area.road(line(0, 1000), oneway=1, name="Không Rõ")
+        area.work()
+        self.assertEqual(area.kinds_of(unknown), [(1, 1)])
+
+    def test_a_lane_for_motorbikes_beside_the_big_lanes_counts_as_one_lane(self):
+        area = Map()
+        area.town(-1000, 4000)
+        side = area.road(line(0, 3000), oneway=1, lanes=1, name="Đỗ Mười")
+        big = area.road(line(0, 3000, north=8), oneway=1, lanes=3, name="Đỗ Mười")
+        back = area.road(line(3000, 0, north=30), oneway=1, name="Đỗ Mười")
+        area.work()
+        self.assertEqual([area.kinds_of(road) for road in (side, big, back)], [[(1, 1)], [(2, 1)], [(2, 1)]])
 
     def test_closed_to_motorbikes_is_said(self):
         area = Map()
@@ -207,6 +216,17 @@ class Followers(unittest.TestCase):
         self.assertEqual(area.kinds_of(link), [(2, 1)])
 
 
+    def test_a_ramp_never_has_the_number_of_a_road_out_of_town(self):
+        area = Map()
+        name = "Quốc lộ 13"
+        road = area.road(line(-3000, 0), oneway=1, lanes=2, name=name)
+        area.road(line(0, 3000), oneway=1, lanes=2, name=name)
+        area.road([(3000, 20), (-3000, 20)], oneway=1, lanes=2, name=name)
+        ramp = area.road([(0, 0), (150, -60), (300, -200)], cls=PRIMARY_LINK, oneway=1, lanes=1)
+        area.work()
+        self.assertEqual((area.kinds_of(road), area.kinds_of(ramp)), ([(2, 2)], [(2, 0)]))
+
+
 class Zones(unittest.TestCase):
 
     def test_built_up_where_streets_and_houses_are(self):
@@ -248,6 +268,27 @@ class Zones(unittest.TestCase):
             road = area.road(line(0, 5000), cls=PRIMARY, name="Đường Tránh")
             area.work()
             self.assertEqual(area.kinds_of(road), [(0, expected)])
+
+    def test_the_middle_of_a_small_town_is_never_outside(self):
+        # The map knows hardly a house there, but it knows the town.
+        area = Map()
+        area.country.places.append(at(6000, 200) + (base.PLACES["town"], "Kiến Đức"))
+        area.country.places.append(at(12000, 200) + (base.PLACES["hamlet"], "Xóm Bến"))
+        road = area.road(line(0, 16000), cls=TRUNK, name="Quốc lộ 14")
+        area.work()
+        pieces = kinds.pieces_of(road)
+        self.assertEqual([piece[3] for piece in pieces], [2, 0, 2])
+        self.assertLess(abs(pieces[1][0] - 5200), 200)
+        self.assertLess(abs(pieces[1][1] - 6800), 200)
+
+    def test_a_national_road_with_the_name_of_a_street_is_not_outside(self):
+        for name, expected in (("Đường Nguyễn Tất Thành", 0), ("Lê Lợi", 0), ("Đường 30 Tháng 4", 0), ("Quốc lộ 14", 2), ("", 2),
+                               ("Đường tránh Buôn Hồ", 2), ("Đường Quản Lộ – Phụng Hiệp", 2), ("Đèo Phượng Hoàng", 2),
+                               ("Đường tỉnh 830", 2), ("Đường Hồ Chí Minh", 2)):
+            area = Map()
+            road = area.road(line(0, 5000), cls=TRUNK, name=name)
+            area.work()
+            self.assertEqual((name, area.kinds_of(road)), (name, [(0, expected)]))
 
     def test_where_nobody_can_tell_the_zone_stays_open(self):
         # A small road between rice fields: posted ones say 50 about as often as 80.

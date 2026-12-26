@@ -19,7 +19,7 @@ How the kind is found
 ---------------------
 1. Median. The tags say it, or the other side of the road does: a line that runs
    against this one on its left hand, 4 to 60 m away, and bears the same name.
-2. Lanes of a one way road: the tag, else what is nearly always so (LANES_KNOWN).
+2. Lanes of a one way road: the tag, else one.
 3. Built up or not: the streets, the houses and the land around, see zone_score.
 4. Pieces of one road are put in a row (strokes). What lasts only a moment there
    takes the kind of its neighbours: tags change at every crossing, the number
@@ -90,6 +90,11 @@ _NATIONAL = re.compile(r"\b(quoc lo|ql|qlo)\s*\.?\s*0*([0-9]+[a-z]?)\b")
 _PROVINCE = re.compile(r"\b(tinh lo|duong tinh|dt|tl|ht|duong huyen|huyen lo|dh|hl)\s*\.?\s*0*([0-9]+[a-z]?)\b")
 
 
+# Words of a road that leads from place to place. Any other name is that of a street in a town.
+_WAY_WORDS = re.compile(r"\b(quoc lo|ql|tinh|dt|tl|huyen|dh|hl|huong lo|cao toc|vanh dai|tranh|noi|gom|song hanh|truc|ven bien|lien|tuyen|"
+                        r"ho chi minh|hanh lang|bien gioi|deo|cau|ham|[a-z]*[0-9]+[a-z]*)\b")
+
+
 def plain(text):
     """Lower case letters without marks: one road is spelled in many ways."""
     text = unicodedata.normalize("NFD", text.replace("Đ", "D").replace("đ", "d"))
@@ -105,6 +110,14 @@ def name_key(name):
         previous = text
         text = _PREFIX.sub("", text)
     return text
+
+
+def is_street_name(name):
+    """True for a name as streets have it: a person, a day, a place. Not for a number and not for "from here to there"."""
+    text = name_key(name)
+    if " thang " in text:                    # 30 Tháng 4 is a day
+        return True
+    return len(text) > 1 and not re.search(r"\s[-\u2013]\s", name) and not _WAY_WORDS.search(text)
 
 
 def ref_keys(ref, name):
@@ -325,33 +338,15 @@ def pair_runs(roads, lines):
     return found
 
 
-LANES_SURE = 0.9                 # that many of the written ones have to have two lanes
-LANES_ROADS = 30                 # and that many have to be written, or nobody knows
-
-
-def learn_lanes(roads, pairs):
-    """{class: [km, km with two lanes or more, roads, roads with two or more]} of the one way roads without another side.
-
-    The sides of a median nearly all have two lanes, and they need no guess. So they must not speak for the others.
-    """
-    counts = {}
-    for index, runs in pairs.items():
-        road = roads[index]
-        if road.lanes and sum(end - start for start, end, mark in runs if mark) < 0.2 * road.length:
-            total = counts.setdefault(road.cls, [0.0, 0.0, 0, 0])
-            total[0] += road.length / 1000.0
-            total[2] += 1
-            if road.lanes >= 2:
-                total[1] += road.length / 1000.0
-                total[3] += 1
-    return counts
-
-
 def mark_medians(roads):
+    """Settle for every road where it has a median, or two lanes one way.
+
+    A one way road without another side whose lanes nobody has written down counts as one lane. Of the roads with written
+    lanes 95 percent have two or more, but they do not speak for the others: lanes are written down on wide roads. Of the
+    others with a posted number hardly one in ten kilometres says 60.
+    """
     lines = Lines(roads)
     pairs = pair_runs(roads, lines)
-    counts = learn_lanes(roads, pairs)
-    wide = frozenset(cls for cls, total in counts.items() if total[1] >= LANES_SURE * total[0] and total[2] >= LANES_ROADS)
     for index, road in enumerate(roads):
         whole = road.length
         if road.flags & base.F_ROUNDABOUT or road.cls in LINK_OF:
@@ -362,13 +357,13 @@ def mark_medians(roads):
             parts = base.stretches(whole, PAIR_STEP_M) if road.cls in BIG else []
             inside = sum(lies_between(road, (start + end) / 2.0, lines, roads) for start, end in parts)
             road.median = [(0.0, whole, 1 if parts and inside >= 0.6 * len(parts) else 0, 1)]
-        elif road.lanes >= 2:
-            road.median = [(0.0, whole, 1, 1)]
+        elif road.lanes:
+            # One lane counts as one although the road has another side. It is mostly the lane for motorbikes beside the
+            # big lanes of a national road, and those are posted 50 twice as often as 60.
+            road.median = [(0.0, whole, 1 if road.lanes >= 2 else 0, 1)]
         else:
-            guess = 1 if not road.lanes and road.cls in wide else 0
-            road.median = [(start, end, 1 if mark else guess, 1 if mark or road.lanes else 0)
+            road.median = [(start, end, mark, mark)
                            for start, end, mark in pairs.get(index) or [(0.0, whole, 0)]]
-    return counts
 
 
 # --------------------------------------------------------------------------
@@ -391,7 +386,27 @@ SCORE_CLASS = {1: -3.37, 2: -1.78, 3: -0.40}   # a national road runs through ho
 CAUTION = 1.0                    # "outside" only where that is three times as likely: nobody is fined for a number too low
 CAUTION_WARD = 2.5               # the same in a ward: the law counts the inner part of a town as built up
 CAUTION_SMALL = 9.0              # never for the smaller roads: between fields they are posted 50 as often as 80
+CAUTION_TOWN = 9.0               # never in the middle of a small town, and never where the road has the name of a street
+TOWN_M = 800.0                   # how far the middle of a town reaches from its node
 SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
+
+
+class Centres(object):
+    """The middles of the cities and towns. The map knows few houses in small towns, but it knows the town."""
+
+    CELL = 1000                  # about 1.1 km, more than TOWN_M
+
+    def __init__(self, places):
+        self.cells = {}
+        for lat, lon, kind, _ in places:
+            if kind in (base.PLACES["city"], base.PLACES["town"]):
+                self.cells.setdefault((lat // self.CELL, lon // self.CELL), []).append((lat, lon))
+
+    def near(self, point):
+        row, column = int(point[0]) // self.CELL, int(point[1]) // self.CELL
+        return any(base.metres(point, centre) <= TOWN_M
+                   for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1)
+                   for centre in self.cells.get((r, c), ()))
 
 
 def zone_score(letters, road):
@@ -411,14 +426,20 @@ def zone_score(letters, road):
     return score
 
 
-def scores_along(road):
+def scores_along(road, centres):
     """[(from, to, score, caution)] for every stretch of 100 m."""
     parts = base.stretches(road.length, base.SAMPLE_M)
+    street = is_street_name(road.name)
     found = []
     for index, (start, end) in enumerate(parts):
         letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]
         known = len(letters) == KINDS_AROUND
-        caution = CAUTION_SMALL if road.base_class not in (1, 2) else CAUTION_WARD if known and letters[10] == "@" else CAUTION
+        if road.base_class not in (1, 2):
+            caution = CAUTION_SMALL
+        elif street or centres.near(road.place((start + end) / 2.0)):
+            caution = CAUTION_TOWN
+        else:
+            caution = CAUTION_WARD if known and letters[10] == "@" else CAUTION
         found.append((start, end, zone_score(letters, road) if known else 0.0, caution))
     return found
 
@@ -639,7 +660,7 @@ def zones_along(sizes, scores, cautions):
     return runs
 
 
-def mark_zones(strokes, roads):
+def mark_zones(strokes, roads, centres):
     for stroke in strokes:
         if roads[stroke[0][0]].cls in (6, 12):
             # A residential street is lined with houses, that is what the word says.
@@ -651,7 +672,7 @@ def mark_zones(strokes, roads):
         cautions = []
         for index, turned in stroke:
             road = roads[index]
-            parts = scores_along(road)
+            parts = scores_along(road, centres)
             for start, end, score, caution in (reversed(parts) if turned else parts):
                 sizes.append(end - start)
                 cautions.append(caution)
@@ -672,7 +693,10 @@ def value_at(runs, metre):
 
 
 def follow_the_road(roads):
-    """Links and roundabouts keep the number of the road they belong to."""
+    """Links and roundabouts keep the number of the road they belong to.
+
+    Only never that of a road out of town: a ramp beside a road for 90 is posted 40, 50 or 60, never more.
+    """
     waiting = [i for i, road in enumerate(roads) if road.takes_over]
     if not waiting:
         return
@@ -711,7 +735,7 @@ def follow_the_road(roads):
         for index, (median, zone) in found:
             road = roads[index]
             road.median = [(0.0, road.length, median)]
-            road.zones = [(0.0, road.length, zone)]
+            road.zones = [(0.0, road.length, 0 if zone == 2 and road.cls in LINK_OF else zone)]
             settled.add(index)
     for index in waiting:
         road = roads[index]
@@ -970,17 +994,17 @@ def file_text(lines, timestamp):
 def work_out(country, note=lambda text: None):
     roads = country.roads
 
-    lanes = mark_medians(roads)
+    mark_medians(roads)
     note("medians")
     strokes = find_strokes(roads, lambda road: not road.takes_over and not road.flags & base.F_EXPRESSWAY and road.cls not in (0, 7))
     note("%d strokes" % len(strokes))
     smooth_medians(strokes, roads)
-    mark_zones(strokes, roads)
+    mark_zones(strokes, roads, Centres(country.places))
     note("zones")
     follow_the_road(roads)
     note("links and roundabouts")
     rest = find_strokes(roads, lambda road: road.takes_over and not road.flags & base.F_EXPRESSWAY)
-    return strokes + rest, lanes
+    return strokes + rest
 
 
 def main(argv):
@@ -993,7 +1017,7 @@ def main(argv):
     with open(source, encoding="utf-8") as lines:
         country = read_base(lines)
     note("%d roads" % len(country.roads))
-    strokes, lanes = work_out(country, note)
+    strokes = work_out(country, note)
     chosen = choose_roads(country.roads, strokes)
     note("%d roads chosen" % len(chosen))
     lines = lines_of(strokes, country.roads, chosen)
@@ -1012,9 +1036,6 @@ def main(argv):
                     lat, lon = road.place((start + end) / 2.0)
                     out.write("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n" % (road.name, lat, lon, end - start, way, zone, road.cls, road.speed))
     note("measured")
-    for cls in sorted(lanes):
-        print("one way without another side, class %d: %.0f of %.0f km with two lanes or more (%d of %d roads)"
-              % (cls, lanes[cls][1], lanes[cls][0], lanes[cls][3], lanes[cls][2]))
     return 0
 
 
