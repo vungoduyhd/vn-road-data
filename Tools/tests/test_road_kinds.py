@@ -55,7 +55,7 @@ class Map(object):
         for road in self.country.roads:
             road.around = self.letters(road)
         strokes, _ = kinds.work_out(self.country)
-        return kinds.lines_of(strokes, self.country.roads, kinds.choose_roads(self.country.roads))
+        return kinds.lines_of(strokes, self.country.roads, kinds.choose_roads(self.country.roads, strokes))
 
     def kinds_of(self, road):
         """[(way, zone)] along a road, short for a road with one kind."""
@@ -114,6 +114,16 @@ class Medians(unittest.TestCase):
         divided = area.road(line(0, 3000, north=500), lanes=6, name="Cộng Hòa", flags=base.F_MEDIAN)
         area.work()
         self.assertEqual((area.kinds_of(road), area.kinds_of(divided)), ([(0, 1)], [(3, 1)]))
+
+    def test_a_lane_between_the_two_sides_belongs_to_the_road_with_the_median(self):
+        for name, expected in (("Cộng Hòa", 3), ("Đường Khác", 0)):
+            area = Map()
+            area.town(-1000, 4000)
+            area.road(line(0, 3000), oneway=1, name="Cộng Hòa")
+            area.road(line(3000, 0, north=20), oneway=1, name="Cộng Hòa")
+            middle = area.road(line(500, 2500, north=10), name=name)
+            area.work()
+            self.assertEqual(area.kinds_of(middle), [(expected, 1)])
 
     def test_unknown_lanes_count_as_two_only_where_nearly_all_have_two(self):
         for wide, expected in ((40, 2), (30, 1)):
@@ -256,6 +266,15 @@ class WhatIsInTheFile(unittest.TestCase):
         area.road(line(0, 3000, north=300), flags=base.F_EXPRESSWAY, name="Cao Tốc")
         area.road(line(0, 3000, north=600), cls=RESIDENTIAL, name="Hẻm 1")
         self.assertEqual(area.work(), [])
+
+    def test_a_short_gap_between_two_equal_signs_belongs_to_the_signs(self):
+        for second, expected in ((60, []), (50, [(PRIMARY, 0, 1)])):
+            area = Map()
+            area.town(-1000, 4000)
+            area.road(line(0, 1000), speed=60, name="Quang Trung")
+            area.road(line(1000, 1100), name="Quang Trung")
+            area.road(line(1100, 2100), speed=second, name="Quang Trung")
+            self.assertEqual([item[:3] for item in area.work()], expected)
 
     def test_a_road_of_which_nothing_is_known_needs_no_line(self):
         # But beside a road with another number it does, or it would get that one.

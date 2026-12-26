@@ -52,6 +52,7 @@ PAIR_MAX_M = 60.0
 PAIR_NAMELESS_MAX_M = 40.0       # nothing but the class speaks for it, so it has to be close
 PAIR_QUIET_MAX_M = 30.0          # the same for small streets: the next one may be only a row of houses away
 PAIR_STEP_M = 20.0
+MIDDLE_M = 25.0                  # a line in the middle of a road has both of its sides that close
 PAIR_COS = -0.8                  # within 37 degrees of the opposite direction
 
 # Lasting for a moment only
@@ -59,6 +60,7 @@ SHORT_M = 250.0                  # median or not
 SHORT_WEAK_M = 800.0             # the same where nobody has written the lanes down
 ZONE_MIN_M = 800.0
 
+SIGN_GAP_M = 120.0               # the app closes gaps up to that length between two equal signs
 BESIDE_M = 30.0                  # the app looks for roads up to 20 m away from the rider
 SIMPLIFY_M = 4.0
 LINE_MAX_M = 6000.0              # longer lines have boxes that hold half a province
@@ -278,6 +280,29 @@ def has_partner(road, own, metre, lines, roads):
     return False
 
 
+def lies_between(road, metre, lines, roads):
+    """True when the two sides of the same road run left and right of this place: a lane for both directions in between."""
+    lat, lon = road.place(metre)
+    dx, dy = road.direction(metre)
+    shrink = math.cos(math.radians(lat * 1e-5)) * M
+    sides = set()
+    for index, a, b in lines.around(lat, lon):
+        other = roads[index]
+        if not (road.key and road.key == other.key or road.refs & other.refs):
+            continue
+        ax, ay = (a[1] - lon) * shrink, (a[0] - lat) * M
+        ex, ey = (b[1] - a[1]) * shrink, (b[0] - a[0]) * M
+        along = ex * dx + ey * dy
+        if abs(along) <= -PAIR_COS * math.hypot(ex, ey):
+            continue
+        share = -(ax * dx + ay * dy) / along
+        if -0.02 <= share <= 1.02:
+            left = -(ax + share * ex) * dy + (ay + share * ey) * dx
+            if abs(left) <= MIDDLE_M:
+                sides.add(left > 0)
+    return len(sides) == 2
+
+
 def runs_of(marks, ends):
     """[(from, to, value)] of values that belong to neighbouring stretches."""
     runs = []
@@ -289,9 +314,8 @@ def runs_of(marks, ends):
     return runs
 
 
-def pair_runs(roads):
+def pair_runs(roads, lines):
     """{index of a one way road: runs (from, to, 1 where the other side of the road is there)}"""
-    lines = Lines(roads)
     found = {}
     for index, road in enumerate(roads):
         if road.oneway and not road.flags & (base.F_ROUNDABOUT | base.F_EXPRESSWAY) and road.cls not in LINK_OF:
@@ -324,7 +348,8 @@ def learn_lanes(roads, pairs):
 
 
 def mark_medians(roads):
-    pairs = pair_runs(roads)
+    lines = Lines(roads)
+    pairs = pair_runs(roads, lines)
     counts = learn_lanes(roads, pairs)
     wide = frozenset(cls for cls, total in counts.items() if total[1] >= LANES_SURE * total[0] and total[2] >= LANES_ROADS)
     for index, road in enumerate(roads):
@@ -334,7 +359,9 @@ def mark_medians(roads):
         if road.flags & base.F_MEDIAN:
             road.median = [(0.0, whole, 1, 1)]
         elif not road.oneway:
-            road.median = [(0.0, whole, 0, 1)]
+            parts = base.stretches(whole, PAIR_STEP_M) if road.cls in BIG else []
+            inside = sum(lies_between(road, (start + end) / 2.0, lines, roads) for start, end in parts)
+            road.median = [(0.0, whole, 1 if parts and inside >= 0.6 * len(parts) else 0, 1)]
         elif road.lanes >= 2:
             road.median = [(0.0, whole, 1, 1)]
         else:
@@ -776,7 +803,28 @@ def number_differs(road):
     return any(run[2] for run in road.median) or any(run[2] == 2 for run in road.zones)
 
 
-def choose_roads(roads):
+def between_signs(strokes, roads):
+    """The indexes of roads that fill a short gap between two stretches of the same road with one posted number.
+
+    There the sign goes on: nobody has written it down for a bridge or a crossing. The app closes such a gap by itself,
+    and another number by the law would only make it jump from 60 to 50 and back.
+    """
+    found = set()
+    for stroke in strokes:
+        gap, size, before = [], 0.0, 0
+        for index, _ in stroke:
+            road = roads[index]
+            if road.speed:
+                if gap and road.speed == before and size < SIGN_GAP_M:
+                    found.update(i for i in gap if any(law_kmh("car", way, zone) != before for _, _, way, zone in pieces_of(roads[i])))
+                gap, size, before = [], 0.0, road.speed
+            else:
+                gap.append(index)
+                size += road.length
+    return found
+
+
+def choose_roads(roads, strokes):
     """The indexes of the roads that get a line in the file.
 
     All big ones without a posted limit about which something is known. Of a two way road without a median nobody knows
@@ -784,6 +832,7 @@ def choose_roads(roads):
     line only when a road with another number runs close beside them, whose number they would get.
     """
     chosen = set()
+    signs = between_signs(strokes, roads)
     others = base.BesideIndex()
     for index, road in enumerate(roads):
         if number_differs(road) and not road.flags & base.F_EXPRESSWAY or road.cls in (0, 7):
@@ -794,6 +843,7 @@ def choose_roads(roads):
         if (index not in chosen and needs_the_law(road) and (road.cls in BIG or road.flags & base.F_BESIDE)
                 and others.runs_beside(road.points, BESIDE_M)):
             chosen.add(index)
+    chosen -= signs
     return chosen
 
 
@@ -940,7 +990,7 @@ def main(argv):
         country = read_base(lines)
     note("%d roads" % len(country.roads))
     strokes, lanes = work_out(country, note)
-    chosen = choose_roads(country.roads)
+    chosen = choose_roads(country.roads, strokes)
     note("%d roads chosen" % len(chosen))
     lines = lines_of(strokes, country.roads, chosen)
     text, count = file_text(lines, country.head.get("osm_timestamp", "unknown"))
