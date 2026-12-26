@@ -394,7 +394,7 @@ CAUTION_SMALL = 9.0              # never for the smaller roads: between fields t
 CAUTION_TOWN = 9.0               # never in the middle of a small town, and never where the road has the name of a street
 QUARTER_M = 600.0                # the same for a numbered quarter, which only towns have
 BRIDGE_M = 400.0                 # nobody lives on a bridge that long, so the houses do not tell what it belongs to
-TOWN_M = 1200.0                  # that far from the node of a town one posted number in three says 60 or less, as in no other place
+TOWN_M = 1200.0                  # that close to the node of a town the sign says 60 or less on three kilometres in ten
 SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
 
 
