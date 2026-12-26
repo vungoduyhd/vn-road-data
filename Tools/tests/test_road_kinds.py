@@ -180,6 +180,15 @@ class ShortPieces(unittest.TestCase):
         area.work()
         self.assertEqual(area.kinds_of(narrow), [(1, 1)])
 
+    def test_the_other_side_that_shows_up_for_a_moment_proves_nothing(self):
+        for size, expected in ((500, [(1, 1)]), (1000, [(1, 1), (2, 1), (1, 1)])):
+            area = Map()
+            area.town(-1000, 5000)
+            street = area.road(line(0, 4000), oneway=1, name="Bạch Đằng")
+            area.road([(1000 + size, 20), (1000, 20)], oneway=1, name="Bạch Đằng")
+            area.work()
+            self.assertEqual(area.kinds_of(street), expected)
+
     def test_two_lines_that_meet_for_a_crossing_stay_one_road_with_a_median(self):
         area = Map()
         area.town(-1000, 4000)

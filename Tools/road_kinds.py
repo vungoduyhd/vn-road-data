@@ -540,13 +540,17 @@ def merge_runs(runs):
 
 
 def smooth(runs, limit_of):
-    """Give short runs between two equal ones their value, the shortest first. runs: [size, value, sure]."""
+    """Give short runs between two equal ones their value, the shortest first. runs: [size, value, sure].
+
+    A run is no surer than the two around it: the other side of a street that shows up for a moment proves nothing.
+    """
     runs = merge_runs(runs)
     while len(runs) > 2:
         best = None
         for index in range(1, len(runs) - 1):
             size, _, sure = runs[index]
-            if runs[index - 1][1] == runs[index + 1][1] and size < limit_of(sure):
+            around = runs[index - 1][2] or runs[index + 1][2]
+            if runs[index - 1][1] == runs[index + 1][1] and size < limit_of(sure and around):
                 if best is None or size < runs[best][0]:
                     best = index
         if best is None:
