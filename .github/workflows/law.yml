@@ -1,0 +1,67 @@
+# Works out the kinds of the roads (median, one way, lanes, built up or not) from the map of today. It runs only for the
+# branch "law", publishes nothing, and leaves its result on the branch "law-out".
+name: law
+
+on:
+  push:
+    branches: [law]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: law
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  law:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install osmium-tool
+        run: |
+          for wait in 0 20 60; do
+            sleep "$wait"
+            sudo apt-get update || true
+            sudo apt-get install -y osmium-tool && break
+          done
+          osmium --version
+
+      # One extract for all runs of a day: Geofabrik need not send it again.
+      - name: Keep the extract
+        uses: actions/cache@v6
+        with:
+          path: extract
+          key: extract-20261226
+
+      - name: Fetch the extract
+        run: |
+          mkdir -p extract out
+          if [ ! -s extract/vietnam.osm.pbf ]; then
+            curl -fsSL --retry 4 --retry-delay 15 -o extract/part https://download.geofabrik.de/asia/vietnam-latest.osm.pbf
+            mv extract/part extract/vietnam.osm.pbf
+          fi
+          ls -l extract
+          osmium fileinfo extract/vietnam.osm.pbf
+
+      - name: Work the kinds out
+        run: bash Tools/law_run.sh extract/vietnam.osm.pbf out 2>&1 | tee out/log.txt
+
+      - name: Bring the result to the branch law-out
+        if: always()
+        run: |
+          mkdir -p out
+          cd out
+          echo "$GITHUB_SHA" > sha.txt
+          ls -l
+          git init -q -b law-out
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Result of $GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" law-out
