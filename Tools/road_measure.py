@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""How often the law gives the number that is posted.
+
+road_kinds.py never looks at a posted number when it works a kind out. So the
+roads that have one show how good the kinds are: this compares, kilometre by
+kilometre, the number by the law with the number on the map.
+
+The weights behind "built up or not" were fitted on one half of the country (the
+tiles of learned_here). The numbers for the other half are the honest ones.
+"""
+
+import math
+
+import road_base as base
+import road_kinds as kinds
+
+TOWNS = (("Sài Gòn", 10.7760, 106.6800, 14.0), ("Hà Nội", 21.0200, 105.8300, 11.0), ("Đà Nẵng", 16.0600, 108.2100, 8.0),
+         ("Hải Phòng", 20.8500, 106.6900, 8.0), ("Cần Thơ", 10.0300, 105.7700, 7.0), ("Biên Hòa", 10.9500, 106.8400, 7.0),
+         ("Huế", 16.4600, 107.5900, 6.0), ("Nha Trang", 12.2500, 109.1850, 6.0), ("Buôn Ma Thuột", 12.6800, 108.0400, 6.0),
+         ("Vinh", 18.6800, 105.6800, 6.0))
+CLASS_NAMES = {1: "trunk", 2: "primary", 3: "secondary", 4: "tertiary", 5: "unclassified", 6: "residential", 8: "trunk_link",
+               9: "primary_link", 10: "secondary_link", 11: "tertiary_link", 12: "living_street"}
+TILE = 20000                     # 0.2 degrees, 22 km: no road of the one half stands beside one of the other
+
+
+def learned_here(lat, lon):
+    return (int(lat) // TILE + int(lon) // TILE) % 2 == 0
+
+
+def town_of(lat, lon):
+    for name, north, east, reach in TOWNS:
+        y = (lat * 1e-5 - north) * 111.195
+        x = (lon * 1e-5 - east) * 111.195 * math.cos(math.radians(north))
+        if x * x + y * y <= reach * reach:
+            return name
+    return None
+
+
+def posted_for(vehicle, posted, way):
+    """The posted number as it counts for the vehicle: for a motorbike never above the 70 or 60 of the law."""
+    if vehicle == "car":
+        return posted
+    return min(posted, 60 if posted >= 80 and way % 10 in (0,) else 70)
+
+
+class Tally(object):
+
+    def __init__(self):
+        self.km = [0.0, 0.0, 0.0]          # right, too low, too high
+        self.roads = [0, 0, 0]
+        self.by = {}                       # difference -> km
+
+    def add(self, km, difference):
+        self.km[0 if difference == 0 else 1 if difference < 0 else 2] += km
+        self.by[difference] = self.by.get(difference, 0.0) + km
+
+    def text(self):
+        total, roads = sum(self.km) or 1.0, sum(self.roads) or 1
+        return "%8.0f km  right %5.1f  low %5.1f  high %5.1f    %6d roads  right %5.1f  low %5.1f  high %5.1f" % (
+            (total,) + tuple(100.0 * v / total for v in self.km) + (roads,) + tuple(100.0 * v / roads for v in self.roads))
+
+
+def groups_of(road, lat, lon):
+    yield "all"
+    yield "half learned from" if learned_here(lat, lon) else "half not learned from"
+    yield "class " + CLASS_NAMES[road.cls]
+    yield "one way line" if road.oneway else "two way line"
+    town = town_of(lat, lon)
+    if town:
+        yield "town " + town
+    middle = len(road.around) // kinds.KINDS_AROUND // 2 * kinds.KINDS_AROUND + 10
+    commune = road.around[middle:middle + 1]
+    yield {"@": "in a ward (phường)", "B": "in a township (thị trấn)", "A": "in a rural commune (xã)"}.get(commune, "commune unknown")
+
+
+def measure(roads, only=lambda road: True):
+    """{(vehicle, group): Tally} over the roads with a posted number, expressways left out."""
+    tallies = {}
+    for road in roads:
+        if not road.speed or road.flags & base.F_EXPRESSWAY or road.cls not in CLASS_NAMES or not only(road):
+            continue
+        lat, lon = road.place(road.length / 2.0)
+        groups = list(groups_of(road, lat, lon))
+        for vehicle in ("car", "motorbike"):
+            if vehicle == "motorbike" and road.flags & base.F_NO_MOTORBIKES:
+                continue
+            most = {}
+            for start, end, way, zone in kinds.pieces_of(road):
+                difference = kinds.law_kmh(vehicle, way, zone) - posted_for(vehicle, road.speed, way)
+                most[difference] = most.get(difference, 0.0) + end - start
+            settled = max(most, key=lambda d: (most[d], -abs(d)))
+            for group in groups:
+                tally = tallies.setdefault((vehicle, group), Tally())
+                for difference, size in most.items():
+                    tally.add(size / 1000.0, difference)
+                tally.roads[0 if settled == 0 else 1 if settled < 0 else 2] += 1
+    return tallies
+
+
+def report(roads):
+    lines = []
+    for title, only in (
+            ("Every road with a posted number", lambda road: True),
+            ("Only where the posted number is one that the law can give (50, 60, 80, 90): elsewhere only a sign can know it",
+             lambda road: road.speed in (50, 60, 80, 90))):
+        lines.append(title)
+        tallies = measure(roads, only)
+        for vehicle in ("car", "motorbike"):
+            lines.append("  " + vehicle)
+            for key in sorted(tallies, key=lambda k: (k[1] != "all", k[1])):
+                if key[0] == vehicle:
+                    lines.append("    %-28s %s" % (key[1], tallies[key].text()))
+            by = tallies[(vehicle, "all")].by
+            total = sum(by.values())
+            lines.append("    by how much (km/h: percent of the km): "
+                         + ", ".join("%+d: %.1f" % (d, 100.0 * by[d] / total) for d in sorted(by) if by[d] >= 0.001 * total))
+        lines.append("")
+    lines.append("Posted number (km) by what the tool takes the road for: car number by the law")
+    table = {}
+    for road in roads:
+        if road.speed and not road.flags & base.F_EXPRESSWAY and road.cls in CLASS_NAMES:
+            for start, end, way, zone in kinds.pieces_of(road):
+                row = table.setdefault(road.speed, {})
+                law = kinds.law_kmh("car", way, zone)
+                row[law] = row.get(law, 0.0) + (end - start) / 1000.0
+    for posted in sorted(table):
+        if sum(table[posted].values()) >= 5:
+            lines.append("  posted %3d: " % posted + "  ".join("law %d: %5.0f" % (law, table[posted].get(law, 0.0)) for law in (50, 60, 80, 90)))
+    return "\n".join(lines) + "\n"

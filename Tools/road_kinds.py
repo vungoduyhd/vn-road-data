@@ -37,6 +37,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_vn_pack as pack  # noqa: E402
 import road_base as base  # noqa: E402
+import road_measure  # noqa: E402
 
 FORMAT = 1
 M = math.radians(1e-5) * pack.EARTH_RADIUS_M      # metres per 1e-5 degrees of latitude
@@ -46,9 +47,10 @@ BIG = frozenset((1, 2, 3, 4, 8, 9, 10, 11))
 SMALL = frozenset((5, 6, 12))
 
 # Medians
-PAIR_MIN_M = 3.0
+PAIR_MIN_M = 2.0
 PAIR_MAX_M = 60.0
 PAIR_NAMELESS_MAX_M = 40.0       # nothing but the class speaks for it, so it has to be close
+PAIR_QUIET_MAX_M = 30.0          # the same for small streets: the next one may be only a row of houses away
 PAIR_STEP_M = 20.0
 PAIR_COS = -0.8                  # within 37 degrees of the opposite direction
 
@@ -57,6 +59,7 @@ SHORT_M = 250.0                  # median or not
 SHORT_WEAK_M = 800.0             # the same where nobody has written the lanes down
 ZONE_MIN_M = 800.0
 
+BESIDE_M = 30.0                  # the app looks for roads up to 20 m away from the rider
 SIMPLIFY_M = 4.0
 LINE_MAX_M = 6000.0              # longer lines have boxes that hold half a province
 
@@ -269,7 +272,7 @@ def has_partner(road, own, metre, lines, roads):
         other = roads[index]
         if not same_road(road, other):
             continue
-        if left > PAIR_NAMELESS_MAX_M and is_nameless_pair(road, other):
+        if left > (PAIR_QUIET_MAX_M if road.cls in SMALL else PAIR_NAMELESS_MAX_M) and is_nameless_pair(road, other):
             continue
         return True
     return False
@@ -286,26 +289,44 @@ def runs_of(marks, ends):
     return runs
 
 
-# (class, town or not) -> True where at least nine of ten one way roads of that kind have two lanes or more. Filled by
-# learn_lanes from the roads whose lanes somebody has written down.
-def learn_lanes(roads, is_town):
+def pair_runs(roads):
+    """{index of a one way road: runs (from, to, 1 where the other side of the road is there)}"""
+    lines = Lines(roads)
+    found = {}
+    for index, road in enumerate(roads):
+        if road.oneway and not road.flags & (base.F_ROUNDABOUT | base.F_EXPRESSWAY) and road.cls not in LINK_OF:
+            parts = base.stretches(road.length, PAIR_STEP_M)
+            marks = [1 if has_partner(road, index, (start + end) / 2.0, lines, roads) else 0 for start, end in parts]
+            found[index] = runs_of(marks, parts)
+    return found
+
+
+LANES_SURE = 0.9                 # that many of the written ones have to have two lanes
+LANES_ROADS = 30                 # and that many have to be written, or nobody knows
+
+
+def learn_lanes(roads, pairs):
+    """{class: [km, km with two lanes or more, roads, roads with two or more]} of the one way roads without another side.
+
+    The sides of a median nearly all have two lanes, and they need no guess. So they must not speak for the others.
+    """
     counts = {}
-    for road in roads:
-        if road.oneway and road.lanes and not road.flags & (base.F_ROUNDABOUT | base.F_EXPRESSWAY) and road.cls not in LINK_OF:
-            key = (road.cls, is_town(road))
-            total = counts.setdefault(key, [0.0, 0.0, 0, 0])
-            total[0] += road.length
+    for index, runs in pairs.items():
+        road = roads[index]
+        if road.lanes and sum(end - start for start, end, mark in runs if mark) < 0.2 * road.length:
+            total = counts.setdefault(road.cls, [0.0, 0.0, 0, 0])
+            total[0] += road.length / 1000.0
             total[2] += 1
             if road.lanes >= 2:
-                total[1] += road.length
+                total[1] += road.length / 1000.0
                 total[3] += 1
     return counts
 
 
-def mark_medians(roads, is_town):
-    lines = Lines(roads)
-    counts = learn_lanes(roads, is_town)
-    known = dict((key, value[1] >= 0.9 * value[0] and value[2] >= 30) for key, value in counts.items())
+def mark_medians(roads):
+    pairs = pair_runs(roads)
+    counts = learn_lanes(roads, pairs)
+    wide = frozenset(cls for cls, total in counts.items() if total[1] >= LANES_SURE * total[0] and total[2] >= LANES_ROADS)
     for index, road in enumerate(roads):
         whole = road.length
         if road.flags & base.F_ROUNDABOUT or road.cls in LINK_OF:
@@ -317,11 +338,9 @@ def mark_medians(roads, is_town):
         elif road.lanes >= 2:
             road.median = [(0.0, whole, 1, 1)]
         else:
-            parts = base.stretches(whole, PAIR_STEP_M)
-            marks = [1 if has_partner(road, index, (start + end) / 2.0, lines, roads) else 0 for start, end in parts]
-            wide = 1 if not road.lanes and known.get((road.cls, is_town(road))) else 0
-            road.median = [(start, end, 1 if mark else wide, 1 if mark or road.lanes else 0)
-                           for start, end, mark in runs_of(marks, parts)]
+            guess = 1 if not road.lanes and road.cls in wide else 0
+            road.median = [(start, end, 1 if mark else guess, 1 if mark or road.lanes else 0)
+                           for start, end, mark in pairs.get(index) or [(0.0, whole, 0)]]
     return counts
 
 
@@ -331,17 +350,32 @@ def mark_medians(roads, is_town):
 
 KINDS_AROUND = len(base.SURROUNDINGS)
 
+# What speaks for "built up", per step of the letters of road_base.py (one step more: 18 percent more). Fitted on the
+# roads whose posted number tells the zone: 50 without a median or 60 with one is built up, 80 and 90 are outside.
+WEIGHTS = {"lanes near": 0.019, "lanes wide": 0.017, "houses wide": 0.027, "shops wide": 0.075, "built up land near": 0.023,
+           "crossings": 0.040}
+WEIGHT_OF = tuple(WEIGHTS.get(name, 0.0) for name in base.SURROUNDINGS)
+SCORE_BASE = -0.66
+SCORE_WARD = 0.70
+SCORE_SIDEWALK = 0.46
+SCORE_LIT = 0.58
+SCORE_CLASS = {1: -3.37, 2: -1.78, 3: -0.87}   # a national road runs through houses at 80 far more often than a street
+CAUTION = 1.0                    # "outside" only where that is three times as likely: nobody is fined for a number too low
+SURE = 1.0                       # "built up" where that is three times as likely, in between nobody knows
+
 
 def zone_score(letters, road):
-    """Above 0 for built up. The weights come from the roads whose posted number tells it, see measured.txt."""
-    lanes, _, _, _, houses, _, _, _, land = [base.amount(sign) for sign in letters[:9]]
-    score = -1.0 + min(lanes / 1200.0, 2.0) + min(houses / 40.0, 1.5) + min(land / 60.0, 1.5)
+    """Above 0 for built up, in the scale of a logarithm of the odds."""
+    score = SCORE_BASE + SCORE_CLASS.get(road.base_class, 0.0)
+    for weight, sign in zip(WEIGHT_OF, letters):
+        if weight:
+            score += weight * (ord(sign) - 63)
     if letters[10] == "@":
-        score += 0.4
+        score += SCORE_WARD
     if road.flags & base.F_SIDEWALK:
-        score += 0.6
+        score += SCORE_SIDEWALK
     if road.flags & base.F_LIT:
-        score += 0.3
+        score += SCORE_LIT
     return score
 
 
@@ -543,11 +577,41 @@ def lasting(runs, least):
 
 
 ZONE_SWITCH = 6.0                # what a change of the zone costs, in scores
-SAID = 6.0                       # the score of a stretch whose tags say it
+SAID = 9.0                       # the score of a stretch whose tags say it
+
+
+def segments(sizes, scores):
+    """[[size, 1 where the score is above 0 for good, else 2, 1]] along a stroke."""
+    states = two_states([max(-2.0, min(2.0, score)) * min(1.0, size / base.SAMPLE_M) if abs(score) < SAID - 2.0 else score
+                         for size, score in zip(sizes, scores)], ZONE_SWITCH)
+    return lasting([[size, state, 1] for size, state in zip(sizes, states)], ZONE_MIN_M)
+
+
+def zones_along(sizes, scores):
+    """Runs of 1 built up, 2 outside and 0 where nobody can tell. 0 counts like built up: it is the lower number."""
+    runs = []
+    first = 0
+    for size, state, _ in segments(sizes, [score + CAUTION for score in scores]):
+        last, reached = first, 0.0
+        while last < len(sizes) and reached < size - 1e-6:
+            reached += sizes[last]
+            last += 1
+        if state == 2:
+            runs.append([size, 2, 1])
+        else:
+            runs.extend([part, 1 if sure == 1 else 0, 1]
+                        for part, sure, _ in segments(sizes[first:last], [score - SURE for score in scores[first:last]]))
+        first = last
+    return runs
 
 
 def mark_zones(strokes, roads):
     for stroke in strokes:
+        if roads[stroke[0][0]].cls in (6, 12):
+            # A residential street is lined with houses, that is what the word says.
+            for index, _ in stroke:
+                roads[index].zones = [(0.0, roads[index].length, 1)]
+            continue
         sizes = []
         scores = []
         for index, turned in stroke:
@@ -555,13 +619,9 @@ def mark_zones(strokes, roads):
             parts = scores_along(road)
             for start, end, score in (reversed(parts) if turned else parts):
                 sizes.append(end - start)
-                if road.flags & (base.F_URBAN | base.F_RURAL):
-                    scores.append(SAID if road.flags & base.F_URBAN else -SAID)
-                else:
-                    scores.append(max(-2.0, min(2.0, score)) * min(1.0, (end - start) / base.SAMPLE_M))
-        states = two_states(scores, ZONE_SWITCH)
-        runs = lasting([[size, state, 1] for size, state in zip(sizes, states)], ZONE_MIN_M)
-        for index, own in lay_on(stroke, roads, runs).items():
+                scores.append(score if not road.flags & (base.F_URBAN | base.F_RURAL)
+                              else SAID if road.flags & base.F_URBAN else -SAID)
+        for index, own in lay_on(stroke, roads, zones_along(sizes, scores)).items():
             roads[index].zones = own
 
 
@@ -608,7 +668,7 @@ def follow_the_road(roads):
                     votes[kind] = votes.get(kind, 0) + (100 if fits else 10 if neighbour.base_class < 5 else 1)
             if votes:
                 # The lower number wins a draw: nobody is fined for it.
-                best = max(votes, key=lambda kind: (votes[kind], -LAW[("car", kind[1], kind[0])]))
+                best = max(sorted(votes), key=lambda kind: (votes[kind], -law_kmh("car", 2 * kind[0], kind[1])))
                 found.append((index, best))
         if not found:
             break
@@ -695,37 +755,49 @@ def pieces_of(road):
     return pieces
 
 
-def is_in_file(road):
-    """Roads that need the law: no posted limit, no expressway."""
-    if road.speed or road.flags & base.F_EXPRESSWAY or road.cls in (0, 7, 13):
-        return False
-    if road.cls in BIG:
-        return True
-    return road.wanted_small if hasattr(road, "wanted_small") else small_road_counts(road)
+def needs_the_law(road):
+    """No posted limit, no expressway."""
+    return not (road.speed or road.flags & base.F_EXPRESSWAY or road.cls in (0, 7, 13))
 
 
-def small_road_counts(road):
-    """A small street is 50 like the guess of the app. It needs a line when its number is another one, and when a big
-    road runs close beside it, whose number it would get otherwise."""
-    return bool(road.flags & (base.F_MEDIAN | base.F_BESIDE)) or bool(road.oneway and road.lanes >= 2)
+def number_differs(road):
+    """True when the road has another number than the 50 that the app shows where it knows nothing."""
+    if road.speed:
+        return road.speed != 50
+    return any(run[2] for run in road.median) or any(run[2] == 2 for run in road.zones)
 
 
-def lines_of(strokes, roads):
+def choose_roads(roads):
+    """The indexes of the roads that get a line in the file.
+
+    All big ones without a posted limit about which something is known. Of a two way road without a median nobody knows
+    more than the app itself where the zone is open, and a small street has the 50 that the app shows anyway. They need a
+    line only when a road with another number runs close beside them, whose number they would get.
+    """
+    chosen = set()
+    others = base.BesideIndex()
+    for index, road in enumerate(roads):
+        if number_differs(road) and not road.flags & base.F_EXPRESSWAY or road.cls in (0, 7):
+            others.add(road.points)
+        if needs_the_law(road) and (any(run[2] for run in road.median) or road.cls in BIG and any(run[2] for run in road.zones)):
+            chosen.add(index)
+    for index, road in enumerate(roads):
+        if (index not in chosen and needs_the_law(road) and (road.cls in BIG or road.flags & base.F_BESIDE)
+                and others.runs_beside(road.points, BESIDE_M)):
+            chosen.add(index)
+    return chosen
+
+
+def lines_of(strokes, roads, chosen):
     """[(class, way, zone, points)]: the pieces of one road with the same kind in one line."""
     lines = []
-
-    def close(points, kind):
-        points = simplify(points, SIMPLIFY_M)
-        if len(points) >= 2:
-            lines.append((kind[0], kind[1], kind[2], points))
-
     for stroke in strokes:
-        points, kind, size = None, None, 0.0
+        points, kind = None, None
         for index, turned in stroke:
             road = roads[index]
-            if not is_in_file(road):
+            if index not in chosen:
                 if points:
-                    close(points, kind)
+                    lines.append(kind + (points,))
                 points = None
                 continue
             pieces = pieces_of(road)
@@ -734,16 +806,82 @@ def lines_of(strokes, roads):
                 if turned:
                     part.reverse()
                 now = (road.cls, way, zone)
-                if points and now == kind and points[-1] == part[0] and size < LINE_MAX_M:
+                if points and now == kind and points[-1] == part[0]:
                     points.extend(part[1:])
-                    size += end - start
                 else:
                     if points:
-                        close(points, kind)
-                    points, kind, size = part, now, end - start
+                        lines.append(kind + (points,))
+                    points, kind = part, now
         if points:
-            close(points, kind)
-    return lines
+            lines.append(kind + (points,))
+    return [line[:3] + (simplify(part, SIMPLIFY_M),) for line in join(lines) for part in in_lengths(line[3])]
+
+
+def join(lines):
+    """Put lines of one kind that meet end to end into one: where the name changes the number does not."""
+    ends = {}
+    for index, (cls, way, zone, points) in enumerate(lines):
+        ends.setdefault((cls, way, zone, points[0]), []).append((index, 0))
+        ends.setdefault((cls, way, zone, points[-1]), []).append((index, 1))
+
+    def out(index, end):
+        points = lines[index][3]
+        a, b = (points[-2], points[-1]) if end else (points[1], points[0])
+        x, y = (b[1] - a[1]) * math.cos(math.radians(a[0] * 1e-5)), b[0] - a[0]
+        size = math.hypot(x, y) or 1.0
+        return x / size, y / size
+
+    next_of = {}
+    for key in sorted(ends):
+        meeting = ends[key]
+        pairs = []
+        for i, first in enumerate(meeting):
+            for second in meeting[i + 1:]:
+                if first[0] == second[0] or (key[1] % 10 in (1, 2) and first[1] == second[1]):
+                    continue
+                (ax, ay), (bx, by) = out(*first), out(*second)
+                pairs.append((ax * bx + ay * by, first, second))
+        for _, first, second in sorted(pairs):
+            if first not in next_of and second not in next_of:
+                next_of[first], next_of[second] = second, first
+    joined = []
+    used = set()
+    for index in range(len(lines)):
+        if index in used:
+            continue
+        here, into = index, 0
+        while (here, into) in next_of and next_of[(here, into)][0] != index:
+            before = next_of[(here, into)]
+            here, into = before[0], 1 - before[1]
+        points = []
+        while here not in used:
+            used.add(here)
+            part = lines[here][3] if into == 0 else lines[here][3][::-1]
+            points.extend(part[1:] if points else part)
+            after = next_of.get((here, 1 - into))
+            if after is None:
+                break
+            here, into = after
+        # A line for both directions has no first point of its own. This one does not depend on the order of the roads.
+        if lines[index][1] % 10 in (0, 3) and points[-1] < points[0]:
+            points.reverse()
+        joined.append(lines[index][:3] + (points,))
+    return joined
+
+
+def in_lengths(points):
+    """The line in parts of at most LINE_MAX_M, cut at its own points."""
+    parts = []
+    part, size = [points[0]], 0.0
+    for a, b in zip(points, points[1:]):
+        part.append(b)
+        size += base.metres(a, b)
+        if size >= LINE_MAX_M:
+            parts.append(part)
+            part, size = [b], 0.0
+    if len(part) > 1:
+        parts.append(part)
+    return parts
 
 
 def file_text(lines, timestamp):
@@ -769,10 +907,7 @@ def file_text(lines, timestamp):
 def work_out(country, note=lambda text: None):
     roads = country.roads
 
-    def is_town(road):
-        return sum((end - start) * score for start, end, score in scores_along(road)) > 0
-
-    lanes = mark_medians(roads, is_town)
+    lanes = mark_medians(roads)
     note("medians")
     strokes = find_strokes(roads, lambda road: not road.takes_over and not road.flags & base.F_EXPRESSWAY and road.cls not in (0, 7))
     note("%d strokes" % len(strokes))
@@ -796,17 +931,27 @@ def main(argv):
         country = read_base(lines)
     note("%d roads" % len(country.roads))
     strokes, lanes = work_out(country, note)
-    lines = lines_of(strokes, country.roads)
+    chosen = choose_roads(country.roads)
+    note("%d roads chosen" % len(chosen))
+    lines = lines_of(strokes, country.roads, chosen)
     text, count = file_text(lines, country.head.get("osm_timestamp", "unknown"))
     note("%d lines, %.2f MB" % (count, len(text.encode("utf-8")) / 1e6))
     target = os.path.join(folder, "vn.wnroads")
     with open(target + ".part", "w", encoding="utf-8", newline="\n") as out:
         out.write(text)
     os.replace(target + ".part", target)
-    for key in sorted(lanes):
-        total = lanes[key]
-        print("one way, class %d, town %s: %.0f km of %.0f km with two lanes or more (%d of %d ways)"
-              % (key[0], key[1], total[1] / 1000.0, total[0] / 1000.0, total[3], total[2]))
+    with open(os.path.join(folder, "measured.txt"), "w", encoding="utf-8", newline="\n") as out:
+        out.write(road_measure.report(country.roads))
+    with open(os.path.join(folder, "kinds.tsv"), "w", encoding="utf-8", newline="\n") as out:
+        for road in country.roads:
+            if road.name and road.cls in BIG and not road.flags & base.F_EXPRESSWAY:
+                for start, end, way, zone in pieces_of(road):
+                    lat, lon = road.place((start + end) / 2.0)
+                    out.write("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n" % (road.name, lat, lon, end - start, way, zone, road.cls, road.speed))
+    note("measured")
+    for cls in sorted(lanes):
+        print("one way without another side, class %d: %.0f of %.0f km with two lanes or more (%d of %d roads)"
+              % (cls, lanes[cls][1], lanes[cls][0], lanes[cls][3], lanes[cls][2]))
     return 0
 
 

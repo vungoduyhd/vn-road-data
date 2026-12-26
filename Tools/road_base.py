@@ -205,8 +205,8 @@ class BesideIndex(object):
                        int(a[1] + (b[1] - a[1]) * step / steps) // self.STEP)
                 self.cells.setdefault(key, []).append((a, b, heading))
 
-    def runs_beside(self, points):
-        """True when at least 40 m of the line run within 45 m of a big road and along it."""
+    def runs_beside(self, points, reach=45.0):
+        """True when at least 40 m of the line run within reach metres of a big road and along it."""
         beside = 0.0
         for a, b in zip(points, points[1:]):
             row, column = ((a[0] + b[0]) // 2) // self.STEP, ((a[1] + b[1]) // 2) // self.STEP
@@ -223,7 +223,7 @@ class BesideIndex(object):
             middle = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
             for start, end, other in near:
                 turn = abs(math.degrees(heading - other)) % 180.0
-                if min(turn, 180.0 - turn) <= 25.0 and pack.meters_to_segment(middle, start, end) <= 45.0:
+                if min(turn, 180.0 - turn) <= 25.0 and pack.meters_to_segment(middle, start, end) <= reach:
                     beside += metres(a, b)
                     break
             if beside >= 40.0:

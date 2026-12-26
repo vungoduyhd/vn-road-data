@@ -13,7 +13,7 @@ import road_kinds as kinds  # noqa: E402
 
 LAT, LON = 1080000, 10660000
 SHRINK = math.cos(math.radians(LAT * 1e-5))
-PRIMARY, SECONDARY, TERTIARY, RESIDENTIAL, PRIMARY_LINK = 2, 3, 4, 6, 9
+TRUNK, PRIMARY, SECONDARY, TERTIARY, RESIDENTIAL, PRIMARY_LINK = 1, 2, 3, 4, 6, 9
 
 
 # What road_base.SURROUNDINGS holds in the middle of a town and between rice fields.
@@ -54,7 +54,7 @@ class Map(object):
         for road in self.country.roads:
             road.around = self.letters(road)
         strokes, _ = kinds.work_out(self.country)
-        return kinds.lines_of(strokes, self.country.roads)
+        return kinds.lines_of(strokes, self.country.roads, kinds.choose_roads(self.country.roads))
 
     def kinds_of(self, road):
         """[(way, zone)] along a road, short for a road with one kind."""
@@ -88,7 +88,7 @@ class Medians(unittest.TestCase):
         self.assertEqual(self.pair(-20), ([(1, 1)], [(1, 1)]))
 
     def test_streets_with_two_names_along_a_canal_are_no_pair(self):
-        self.assertEqual(self.pair(40, "Hoàng Sa", "Trường Sa"), ([(1, 1)], [(1, 1)]))
+        self.assertEqual(self.pair(30, "Hoàng Sa", "Trường Sa"), ([(1, 1)], [(1, 1)]))
 
     def test_streets_a_block_apart_are_no_pair(self):
         self.assertEqual(self.pair(90, "", ""), ([(1, 1)], [(1, 1)]))
@@ -201,15 +201,15 @@ class Zones(unittest.TestCase):
     def test_built_up_where_streets_and_houses_are(self):
         area = Map()
         area.town(-500, 6000)
-        road = area.road(line(0, 5000), cls=SECONDARY, name="Quang Trung")
-        far = area.road(line(20000, 26000), cls=SECONDARY, name="Tỉnh lộ 8")
+        road = area.road(line(0, 5000), cls=TRUNK, name="Quốc lộ 1")
+        far = area.road(line(20000, 26000), cls=TRUNK, name="Quốc lộ 14")
         area.work()
         self.assertEqual((area.kinds_of(road), area.kinds_of(far)), ([(0, 1)], [(0, 2)]))
 
     def test_a_road_out_of_town_changes_once(self):
         area = Map()
         area.town(-500, 5000)
-        road = area.road(line(0, 12000), cls=SECONDARY, name="Quang Trung")
+        road = area.road(line(0, 12000), cls=TRUNK, name="Quốc lộ 1")
         area.work()
         pieces = kinds.pieces_of(road)
         self.assertEqual([piece[3] for piece in pieces], [1, 2])
@@ -219,15 +219,22 @@ class Zones(unittest.TestCase):
         area = Map()
         area.town(-500, 5000)
         area.town(9000, 9250, -200, 200)
-        road = area.road(line(0, 14000), cls=SECONDARY, name="Quang Trung")
+        road = area.road(line(0, 14000), cls=TRUNK, name="Quốc lộ 1")
         area.work()
         self.assertEqual([piece[3] for piece in kinds.pieces_of(road)], [1, 2])
 
     def test_the_tags_count_more_than_the_houses(self):
         area = Map()
-        road = area.road(line(0, 3000), cls=SECONDARY, name="Quang Trung", flags=base.F_URBAN)
+        road = area.road(line(0, 3000), cls=TRUNK, name="Quốc lộ 1", flags=base.F_URBAN)
         area.work()
         self.assertEqual(area.kinds_of(road), [(0, 1)])
+
+    def test_where_nobody_can_tell_the_zone_stays_open(self):
+        # A small road between rice fields: posted ones say 50 about as often as 80.
+        area = Map()
+        road = area.road(line(0, 5000), cls=TERTIARY, name="Đường Liên Xã")
+        area.work()
+        self.assertEqual(area.kinds_of(road), [(0, 0)])
 
 
 class WhatIsInTheFile(unittest.TestCase):
@@ -240,21 +247,35 @@ class WhatIsInTheFile(unittest.TestCase):
         area.road(line(0, 3000, north=600), cls=RESIDENTIAL, name="Hẻm 1")
         self.assertEqual(area.work(), [])
 
-    def test_a_small_street_beside_a_big_road_has_a_line_of_its_own(self):
-        area = Map()
-        area.town(-1000, 4000)
-        area.road(line(0, 3000), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
-        self.assertEqual([item[:3] for item in area.work()], [(RESIDENTIAL, 0, 1)])
+    def test_a_road_of_which_nothing_is_known_needs_no_line(self):
+        # But beside a road with another number it does, or it would get that one.
+        for north, expected in ((3000, [(PRIMARY, 2, 0)]), (-25, [(PRIMARY, 2, 0), (TERTIARY, 0, 0)])):
+            area = Map()
+            area.road(line(0, 3000), oneway=1, lanes=2, name="Đại Lộ", flags=0)
+            area.road(line(0, 3000, north=north), cls=TERTIARY, name="Đường Liên Xã")
+            lines = sorted(item[:3] for item in area.work())
+            self.assertEqual([(cls, way, 0) for cls, way, _ in lines], expected)
+
+    def test_a_small_street_has_a_line_only_where_it_would_get_the_number_of_the_road_beside(self):
+        for lanes, expected in ((2, [(PRIMARY, 2, 1), (RESIDENTIAL, 0, 1)]), (1, [(PRIMARY, 1, 1)])):
+            area = Map()
+            area.town(-1000, 4000)
+            area.road(line(0, 3000), oneway=1, lanes=lanes, name="Võ Văn Kiệt")
+            area.road(line(0, 3000, north=-25), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
+            self.assertEqual(sorted(item[:3] for item in area.work()), expected)
 
 
 class TheFile(unittest.TestCase):
 
     def roads(self):
         area = Map()
-        area.town(-1000, 4000)
+        area.town(-1000, 4000, -1500, 5000)
         for i in range(12):
-            area.road(line(0, 2500, north=300 * i), cls=(PRIMARY, SECONDARY, TERTIARY)[i % 3], oneway=i % 2, lanes=i % 4,
-                      name="Phố %d" % i)
+            for start, end in ((0, 700), (700, 1500), (1500, 2500)):
+                points = line(start, end, north=300 * i)
+                if start == 700 and not i % 2:
+                    points.reverse()         # nobody cares which way round a two way road is drawn
+                area.road(points, cls=(PRIMARY, SECONDARY, TERTIARY)[i % 3], oneway=i % 2, lanes=i % 4, name="Phố %d" % i)
         return area
 
     def test_the_same_map_gives_the_same_file_in_whatever_order_it_comes(self):
