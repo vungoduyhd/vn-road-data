@@ -339,6 +339,13 @@ class TheFile(unittest.TestCase):
         bent = [at(0, 0), at(500, 30), at(1000, 0)]
         self.assertEqual(kinds.simplify(bent, 4.0), bent)
 
+    def test_the_last_digit_does_not_choose_between_two_corners(self):
+        # Both corners are equally far from the straight line. Whatever the computer, the first one stays.
+        for shift in range(200):
+            lat, lon = 1000000 + 7 * shift, 10600000 + 13 * shift
+            points = [(lat, lon), (lat + 304, lon + 296), (lat + 604, lon + 596), (lat + 900, lon + 900)]
+            self.assertEqual(kinds.simplify(points, 4.0), [points[0], points[1], points[3]])
+
 
 if __name__ == "__main__":
     unittest.main()

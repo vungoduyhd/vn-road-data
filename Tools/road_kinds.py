@@ -725,7 +725,11 @@ def follow_the_road(roads):
 # --------------------------------------------------------------------------
 
 def simplify(points, tolerance_m):
-    """Douglas-Peucker without recursion. Keeps the ends."""
+    """Douglas-Peucker without recursion. Keeps the ends.
+
+    The distances count in whole millimetres: in a symmetrical bend two points are equally far off, and the last digit,
+    which differs from one kind of computer to the other, would choose between them.
+    """
     if len(points) < 3:
         return list(points)
     shrink = math.cos(math.radians(points[0][0] * 1e-5)) * M
@@ -742,7 +746,7 @@ def simplify(points, tolerance_m):
         for i in range(first + 1, last):
             px, py = points[i][1] * shrink - ax, points[i][0] * M - ay
             share = min(1.0, max(0.0, (px * dx + py * dy) / size)) if size else 0.0
-            away = math.hypot(px - share * dx, py - share * dy)
+            away = round(math.hypot(px - share * dx, py - share * dy), 3)
             if away > worst:
                 worst, where = away, i
         if where is not None:
