@@ -511,6 +511,17 @@ class Zones(unittest.TestCase):
         self.assertEqual(area.kinds_of(road), [(0, 0)])
 
 
+class ARoadThatBeginsAsAStreet(unittest.TestCase):
+
+    def test_a_residential_piece_does_not_make_a_town_of_the_road_behind_it(self):
+        area = Map()
+        street = area.road(line(-300, 0, north=FAR), cls=RESIDENTIAL, name="Quốc lộ 18")
+        road = area.road(line(0, 6000, north=FAR), cls=TRUNK, name="Quốc lộ 18")
+        area.work()
+        self.assertEqual([run[2] for run in street.zones], [1])
+        self.assertTrue(all(run[2] >= 2 for run in road.zones), road.zones)
+
+
 class BothSidesOfARoad(unittest.TestCase):
 
     def sides(self, town, name="Võ Văn Kiệt", second="Võ Văn Kiệt", ends=8000, flags=0):

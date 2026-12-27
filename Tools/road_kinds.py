@@ -976,9 +976,11 @@ def zones_along(parts):
 
 def mark_zones(strokes, roads, centres):
     for stroke in strokes:
-        if roads[stroke[0][0]].cls in (6, 12):
-            # A residential street is lined with houses, that is what the word says.
-            for index, _ in stroke:
+        # A residential street is lined with houses, that is what the word says. But it says so of that piece and not of the whole road:
+        # Quốc lộ 18 begins with such a piece, and 44 kilometres between fields were a town for certain.
+        quiet = [index for index, _ in stroke if roads[index].cls in (6, 12)]
+        if len(quiet) == len(stroke):
+            for index in quiet:
                 roads[index].zones = [(0.0, roads[index].length, 1)]
             continue
         parts = []
@@ -987,6 +989,8 @@ def mark_zones(strokes, roads, centres):
             parts.extend(reversed(own) if turned else own)
         for index, own in lay_on(stroke, roads, zones_along(parts)).items():
             roads[index].zones = own
+        for index in quiet:
+            roads[index].zones = [(0.0, roads[index].length, 1)]
 
 
 def agree_with_the_other_side(strokes, roads):
