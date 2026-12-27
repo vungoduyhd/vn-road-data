@@ -28,6 +28,9 @@ Strangers have written what is in the list, so nothing is taken on trust:
     one, when these are more than three times as many as were new the time
     before: somebody has to look at it first. The log tells what they can do
     then. So an app that sells well may bring more and more of them.
+  * While such a list waits, the last one loses what is not in it any more:
+    somebody has taken that back, or it was wrong. It must not stay because
+    somebody else sends a heap of signs.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
 
@@ -279,19 +282,28 @@ def keep(path, blob, fetched, new, since):
     os.replace(path + ".part", path)
 
 
-def count_new(signs, known):
-    """How many of the signs are not among the known ones. A sign stands in the
+def list_of(signs):
+    """The list that says this, see read_list."""
+    kinds, vehicles = [{number: name for name, number in numbers.items()}
+                       for numbers in (KINDS, VEHICLES)]
+    return "".join("%s\n" % line for line in [HEAD] + [
+        "\t".join(map(str, (kinds[kind], *place, vehicles[vehicle], reports)))
+        for kind, *place, vehicle, reports in signs]).encode("ascii")
+
+
+def not_among(known, signs):
+    """Those of the signs that none of the known ones is. A sign stands in the
     middle of its reports, so it moves a little when one more comes."""
     near = {}
     for sign in known:
         near.setdefault((words_of(sign), sign[2] // CELL, sign[3] // CELL),
                         []).append(sign)
-    return sum(not any(
+    return [sign for sign in signs if not any(
         abs(turn_signs.turn_between(sign[4], other[4])) <= FITS_DEGREES
         and turn_signs.metres([place / 1e5 for place in sign[2:4]],
                               [place / 1e5 for place in other[2:4]]) <= SAME_M
         for cell in cells_around(sign, CELL)
-        for other in near.get((words_of(sign),) + cell, ())) for sign in signs)
+        for other in near.get((words_of(sign),) + cell, ()))]
 
 
 def week_of(moment):
@@ -333,7 +345,14 @@ def newest_list(folder, address, now, say, any_number=False):
         # A list may be empty for an hour and whole again in the next one.
         # Compared with the empty one alone it would look like a flood.
         known = [one for one in (last, longest) if one is not None]
-        new = count_new(signs, [sign for one in known for sign in one.signs])
+        new = len(not_among([sign for one in known for sign in one.signs],
+                            signs))
+        gone = set(not_among(signs, last.signs) if last else ())
+        if gone:
+            # They go now, whether the new list is taken or not. What stays is
+            # as old as before.
+            keep(path, list_of(sign for sign in last.signs if
+                               sign not in gone), *last[:3])
         if known and not any_number:
             look_for_a_flood(new, known[0])
         since = now

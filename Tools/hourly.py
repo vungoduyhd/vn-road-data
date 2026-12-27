@@ -31,7 +31,7 @@ One run does this:
    good list, which stands in for up to 14 days. A list with over 1,000 new
    signs, when that is over three times as many as the last one had, waits for a
    run by hand with --accept-loss, or until the server has erased what is
-   nonsense.
+   nonsense. What it no longer has leaves DIR/signs.tsv at once all the same.
 4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.

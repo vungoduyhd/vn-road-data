@@ -1079,6 +1079,38 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(7)), 1301)
         self.assertNotIn("::warning::", self.text)
 
+    def test_what_is_gone_goes_also_while_a_heap_waits(self):
+        """A rider has taken a sign back, or the owner has erased it. The others
+        stay as they were, and none of the heap comes in."""
+        heap, town = many(1700)[500:], line(kind="town")
+        self.hand_out(line(), town, line(vehicle="car"), line(kmh="fast"))
+        signs = self.run_at(0)
+        self.assertEqual(len(signs), 3)
+        # Of what is still there one stands a little further on.
+        self.hand_out(line((1077250, 10669840), reports=2), town, *heap)
+        self.assertEqual(self.run_at(1), [signs[0], signs[2]])
+        self.assertIn("are the ones of 2026-12-25T03:11:40Z: it has 1000 or",
+                      self.text)
+        # That holds in the hours in which the server says nothing, too, and
+        # what is no list takes nothing away.
+        for hour, answer in enumerate((503, SORRY, listing("limit 50")), 2):
+            self.server.files["/v1/signs.tsv"] = answer
+            self.assertEqual(self.run_at(hour), [signs[0], signs[2]])
+        self.hand_out(*heap)
+        self.assertEqual(self.run_at(5), [])
+
+    def test_what_is_left_is_as_old_as_before(self):
+        few, heap = many(400), many(1704)[500:]
+        self.list_at(MONDAY, *few, line(HOAN_KIEM))
+        for days in (7, 14):
+            self.assertEqual(self.list_at(MONDAY + days * 86400, *few, *heap)[0],
+                             400)
+        self.assertEqual(self.list_at(MONDAY + 14 * 86400 + 1, *few, *heap)[0],
+                         0)
+        # It also still says how many were new in it: 401.
+        self.assertEqual(self.list_at(MONDAY + 15 * 86400, *few, *heap[:-1]),
+                         (1603, ""))
+
     def list_at(self, now, *lines, by_hand=False):
         """(how many lines count at this time, what was said about it)."""
         self.hand_out(*lines)
@@ -1190,9 +1222,18 @@ class ServerTests(HourTestCase):
                 (sign(0, 0, heading=131), True),
                 (sign(0, 900, heading=20), False), (sign(0, 0, kmh=60), True),
                 (sign(0, 0, vehicle=2), True), (sign(0, 0, kind=1), True)):
-            self.assertEqual(rider_signs.count_new([one], known), is_new, one)
-        self.assertEqual(rider_signs.count_new(known + [sign(0, 400)], known),
-                         1)
+            self.assertEqual(rider_signs.not_among(known, [one]),
+                             [one] if is_new else [], one)
+        self.assertEqual(rider_signs.not_among(known, known + [sign(0, 400)]),
+                         [sign(0, 400)])
+
+    def test_a_list_is_written_as_it_is_read(self):
+        signs, _ = rider_signs.read_list(listing(
+            line(), line(vehicle="car", kmh=80, reports=12),
+            line(HOAN_KIEM, kind="town"), line(kind="townEnd", heading=0)))
+        self.assertEqual(rider_signs.read_list(rider_signs.list_of(signs)),
+                         (signs, {}))
+        self.assertEqual(rider_signs.list_of([]), listing())
 
     def test_an_empty_hour_does_not_lock_the_signs_out(self):
         """The server has nothing for an hour, or lost most of it, and then all

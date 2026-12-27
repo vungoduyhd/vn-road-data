@@ -49,7 +49,8 @@ Danh sách biển do người dùng NaviTap ghi cũng được lấy lại mỗi
 ghi cùng một số thì gộp thành một biển, đặt ở chỗ được ghi nhiều ngày nhất, có nhiều chỗ ngang nhau thì lấy chỗ gặp trước. Cùng
 một chiều đường mà trong vòng 60 m có hai số khác nhau cho cùng loại xe thì giữ số được ghi nhiều ngày hơn, ngang nhau thì giữ số
 thấp hơn. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất, tối đa 14 ngày. Có thêm hơn 1.000 biển mới mà lại
-nhiều hơn gấp ba lần số biển mới của lần trước thì cũng vậy, chờ có người xem rồi mới lấy.
+nhiều hơn gấp ba lần số biển mới của lần trước thì cũng vậy, chờ có người xem rồi mới lấy, nhưng biển nào không còn trong danh
+sách mới thì vẫn bỏ ngay.
 
 GitHub hay bỏ qua lịch hẹn giờ, nên mỗi lượt tự gọi lượt sau: xong việc thì chờ 55 phút rồi mở lượt mới, một giờ sau nữa thì kiểm
 tra xem lượt đó còn chạy không. Thời gian chờ là "wait timer" của môi trường `next-hour` (Settings, Environments). Ai chép kho này
