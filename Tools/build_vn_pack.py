@@ -36,10 +36,11 @@ Usage
     --compare-with OLDPACK
                      Guard against publishing a damaged pack. Nothing is
                      written when the new pack has over 25 percent less than
-                     OLDPACK of any of these: points, ways, turns, points or
-                     turns of one kind (with at least 40 in OLDPACK). When
-                     such a loss turns out to be real, build once without this
-                     option and compare with that pack from then on.
+                     OLDPACK of any of these: points, ways, turns, points of
+                     one kind (with at least 40 in OLDPACK), turns of one kind
+                     (with at least 200). When such a loss turns out to be
+                     real, build once without this option and compare with that
+                     pack from then on.
     --cameras TABLE  The table of the cameras of the police. Default:
                      cameras/vn_official.tsv next to this file. The build
                      stops when it is missing or when a line of it is wrong.
@@ -311,6 +312,9 @@ MAX_INCOMPLETE_SHARE = 0.01      # of the ways may lack nodes, else the input
                                  # was made in a wrong way
 MAX_SHRINK = 0.25                # largest loss that --compare-with accepts
 GUARD_MIN_POINTS = 40            # it watches kinds with at least this many
+GUARD_MIN_TURNS = 200            # the same for turns: one mapper changes a
+                                 # dozen signs in a day, and that must not keep
+                                 # back the limits and the cameras
 
 # Every query starts with this text. The echo of the area (".vn out ids;")
 # proves that the server resolved the Vietnam area: without it an instance
@@ -2870,8 +2874,9 @@ def shrink_problems(old, new):
              ("ways", old["ways"], new["ways"]),
              ("turns", old["turns"], new["turns"])]
     for kind in sorted(old["kinds"]):
-        if old["kinds"][kind] >= GUARD_MIN_POINTS:
-            name = "points" if kind in KINDS else "turns"
+        name, least = (("points", GUARD_MIN_POINTS) if kind in KINDS else
+                       ("turns", GUARD_MIN_TURNS))
+        if old["kinds"][kind] >= least:
             pairs.append((name + " of the kind " + kind, old["kinds"][kind],
                           new["kinds"].get(kind, 0)))
     return ["%d %s, the old pack has %d (%.1f percent less)"

@@ -94,9 +94,9 @@ class GuardTests(PackTestCase):
 
     def counts(self, **changes):
         kinds = {"levelCrossing": 1000, "speedBump": 40, "stopSign": 39,
-                 "noUTurn": 60}
+                 "noUTurn": 200, "onlyRightTurn": 199}
         kinds.update(changes.pop("kinds", {}))
-        counts = {"points": 1200, "ways": 2000, "turns": 100, "kinds": kinds}
+        counts = {"points": 1200, "ways": 2000, "turns": 400, "kinds": kinds}
         counts.update(changes)
         return counts
 
@@ -116,15 +116,15 @@ class GuardTests(PackTestCase):
                           "(25.1 percent less)"], points=899)
         self.assert_lost(["1499 ways, the old pack has 2000 "
                           "(25.1 percent less)"], ways=1499)
-        self.assert_lost(["74 turns, the old pack has 100 "
-                          "(26.0 percent less)"], turns=74)
+        self.assert_lost(["299 turns, the old pack has 400 "
+                          "(25.2 percent less)"], turns=299)
         self.assert_lost(["749 points of the kind levelCrossing, the old pack "
                           "has 1000 (25.1 percent less)"],
                          kinds={"levelCrossing": 749})
         self.assert_lost(["29 points of the kind speedBump, the old pack has "
                           "40 (27.5 percent less)"], kinds={"speedBump": 29})
-        self.assert_lost(["44 turns of the kind noUTurn, the old pack has 60 "
-                          "(26.7 percent less)"], kinds={"noUTurn": 44})
+        self.assert_lost(["149 turns of the kind noUTurn, the old pack has "
+                          "200 (25.5 percent less)"], kinds={"noUTurn": 149})
 
     def test_a_kind_that_is_gone(self):
         new = self.counts()
@@ -135,6 +135,9 @@ class GuardTests(PackTestCase):
 
     def test_a_kind_with_fewer_than_40_points_is_not_watched(self):
         self.assert_lost([], kinds={"stopSign": 0})
+
+    def test_a_few_signs_do_not_keep_the_rest_back(self):
+        self.assert_lost([], kinds={"onlyRightTurn": 0})
 
     def test_the_counts_of_a_pack(self):
         code, _ = self.build(small_map(3, 2, 4))

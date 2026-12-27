@@ -20,10 +20,10 @@ One run does this:
    edits of the whole world (2 to 6 MB). osmium-tool adds them and cuts the
    result along the border that the extract has.
 3. The pack. build_vn_pack.py makes it from the roads and checks it. It must
-   not have lost over 25 percent of the points, of the roads, of the turns or
-   of any kind of them that there are at least 40 of, compared with the
-   published one. When such a loss is real, one run by hand with --accept-loss
-   publishes it all the same.
+   not have lost over 25 percent of the points, of the roads, of the turns, of
+   any kind of point that there are at least 40 of or of any kind of turn with
+   at least 200, compared with the published one. When such a loss is real, one
+   run by hand with --accept-loss publishes it all the same.
 4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
