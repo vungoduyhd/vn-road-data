@@ -726,10 +726,10 @@ def limits_of(tags):
     """
     plain, cars, bikes = (parse_speed(tags.get(key))[0] or 0
                           for key in SPEED_KEYS)
-    if bikes:
-        return cars or plain, bikes, False
     if closed_to_motorbikes(tags):
         return cars or plain, 0, True
+    if bikes:
+        return cars or plain, bikes, False
     if not cars or cars == plain:
         return cars or plain, 0, False
     # The plain number is for all the others. The app lowers it for motorbikes
@@ -743,11 +743,17 @@ def closed_to_motorbikes(tags):
     """True for a road whose limit says nothing to somebody on a motorbike.
 
     The tag for motorbikes decides, then the kind of the road. A road with a
-    limit of their own is one they ride on.
+    limit of their own is one they ride on. The exception are car lanes beside
+    their road, tagged "no" and with 80 for motorbikes, where theirs has 50:
+    there the limit counts only when something says at which hours or in which
+    lane they may ride.
     """
-    if parse_speed(tags.get("maxspeed:motorcycle"))[0]:
-        return False
     value = str(tags.get("motorcycle", "")).strip().lower()
+    if parse_speed(tags.get("maxspeed:motorcycle"))[0]:
+        may_ride = "%s %s" % (tags.get("motorcycle:conditional"),
+                              tags.get("motorcycle:lanes"))
+        return value == "no" and not re.search("yes|designated",
+                                               may_ride.lower())
     if value:
         return value == "no"
     return (tags.get("highway") in EXPRESSWAY_CLASSES
@@ -2375,7 +2381,8 @@ class WayCollector(object):
         if not (speed or moto):
             key = next((key for key in SPEED_KEYS if key in tags),
                        SPEED_KEYS[0])
-            self._skip("maxspeed " + parse_speed(tags.get(key))[1],
+            self._skip("maxspeed " + (parse_speed(tags.get(key))[1]
+                                      or "for motorbikes on a closed road"),
                        tags.get(key))
             return
         points = []

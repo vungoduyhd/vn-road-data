@@ -379,6 +379,10 @@ class WayTests(PackTestCase):
             fields = line.split() if line else [""] * 5
             self.assertEqual(fields[1:3] + fields[4:5], expected, tags)
         self.assertIsNone(self.way_line({"highway": "primary", cars: "no"}))
+        # The car lanes beside the road for motorbikes, with the number of a
+        # sign for them: nobody there has a limit from it.
+        self.assertIsNone(self.way_line({
+            "highway": "primary", bikes: "80", "motorcycle": "no"}))
 
     def test_lanes_and_classes(self):
         for value, expected in (("1", "1"), ("2", "2"), ("12", "12"),
@@ -401,9 +405,18 @@ class WayTests(PackTestCase):
                 ({"highway": "motorway"}, "102"),
                 ({"highway": "motorway_link"}, "102"),
                 ({"highway": "motorway", "motorcycle": "yes"}, "2"),
-                ({"motorcycle": "no", "maxspeed:motorcycle": "50"}, "2")):
+                ({"motorroad": "yes", "maxspeed:motorcycle": "50"}, "2"),
+                ({"motorcycle": "no", "maxspeed:motorcycle": "50"}, "102"),
+                ({"motorcycle": "no", "maxspeed:motorcycle": "50",
+                  "motorcycle:conditional": "yes @ (06:00-09:00)"}, "2"),
+                ({"motorcycle": "no", "maxspeed:motorcycle": "50",
+                  "motorcycle:conditional": "no @ (06:00-09:00)"}, "102"),
+                ({"motorcycle": "no", "maxspeed:motorcycle": "50",
+                  "motorcycle:lanes": "no|designated"}, "2")):
             line = self.way_line(dict(ROAD, lanes="2", **tags))
             self.assertEqual(line.split()[4], expected, tags)
+            self.assertEqual(line.split()[2], "50" if expected == "2" and
+                             "maxspeed:motorcycle" in tags else "0", tags)
         line = self.way_line(dict(ROAD, motorcycle="no"))
         self.assertEqual(line.split()[4], "100")
 
