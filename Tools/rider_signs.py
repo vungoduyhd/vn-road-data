@@ -19,9 +19,12 @@ of the pack out of it, which the head of build_vn_pack.py describes.
 
 Strangers have written what is in the list, so nothing is taken on trust:
   * A line with a wrong field is left out, the others count.
-  * What is no list at all (a page that says sorry, for example), what has over
-    20,000 lines, or suddenly ten times as many as any list of the last 14 days,
-    is not taken. The list of the hour before stays then, for up to 14 days.
+  * What is no list at all (a page that says sorry, for example), or has over
+    20,000 lines, is not taken. The list of the hour before stays then, for up
+    to 14 days.
+  * The same goes for a list with more than 1,000 signs that were not there an
+    hour ago, or with ten times as many as any of the last 14 days: somebody has
+    to look at it first. The log tells what they can do then.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
 
@@ -62,11 +65,15 @@ CREDIT = (" M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
           "NaviTap ghi l\u1ea1i.")
 
 MOST_LINES = 20000
-MANY_LINES = 500                 # up to here a list may grow at any speed
+MANY_SIGNS = 500                 # up to here a list may grow ten times
 MOST_GROWTH = 10
+MOST_NEW = 1000                  # so many signs may be new in an hour
+SAME_M = 60.0                    # one that moves less is the same sign
 KEEP_S = 14 * 86400              # so long the last good list stands in, and
-                                 # so long the job knows how long lists were
-KEPT = "signs.tsv"               # its name in the folder with the roads
+                                 # so long the job knows the longest one
+KEPT = "signs.tsv"               # their names in the folder with the roads
+LONGEST = "signs-longest.tsv"
+VIETNAM_S = 7 * 3600             # so much earlier the day begins there
 
 USER_AGENT = "vn-pack-builder/1.0"
 MOST_BYTES = 2000000
@@ -95,8 +102,7 @@ ROADS = frozenset((
     "track", "path"))
 
 _WHOLE_RE = re.compile(r"0|[1-9][0-9]{0,8}")
-_KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n"
-                      rb"# ([0-9]{1,9}) lines at ([0-9]{1,12})\n")
+_KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n")
 
 
 class NotAList(ValueError):
@@ -235,25 +241,61 @@ def _fetch_once(address):
     return b"".join(parts)
 
 
-def kept_list(path, now):
-    """(when it was fetched, (lines, when) of the longest list of the last 14
-    days) for the last good list, None without one that is young enough.
-
-    A list may be empty for an hour and whole again in the next one. Compared
-    with the empty one alone the whole one would look like a flood, and the
-    signs would be gone for 14 days.
-    """
+def kept_list(path):
+    """(when it was fetched, its signs), None without one that can be read."""
     try:
         with open(path, "rb") as handle:
             blob = handle.read()
-        fetched, *longest = map(int, _KEPT_RE.match(blob).groups())
-        if now - fetched > KEEP_S:
-            return None
-        return fetched, max(mark for mark in (
-            (len(lines_of(blob)), fetched), tuple(longest))
-            if now - mark[1] <= KEEP_S)
+        return int(_KEPT_RE.match(blob).group(1)), read_list(blob)[0]
     except (OSError, AttributeError, NotAList):
         return None
+
+
+def keep(path, blob, now):
+    """Writes a list down in one step, with the time."""
+    head, rest = blob.split(b"\n", 1) if b"\n" in blob else (blob, b"")
+    with open(path + ".part", "wb") as handle:
+        handle.write(b"%s\n# fetched %d\n%s" % (head, now, rest))
+    os.replace(path + ".part", path)
+
+
+def count_new(signs, known):
+    """How many of the signs are not among the known ones. A sign stands in the
+    middle of its reports, so it moves a little when one more comes."""
+    near = {}
+    for sign in known:
+        near.setdefault((words_of(sign), sign[2] // CELL, sign[3] // CELL),
+                        []).append(sign)
+    return sum(not any(
+        abs(turn_signs.turn_between(sign[4], other[4])) <= FITS_DEGREES
+        and turn_signs.metres([place / 1e5 for place in sign[2:4]],
+                              [place / 1e5 for place in other[2:4]]) <= SAME_M
+        for cell in cells_around(sign, CELL)
+        for other in near.get((words_of(sign),) + cell, ())) for sign in signs)
+
+
+def look_for_a_flood(signs, kept, now):
+    """Raises NotAList when so many signs have come at once that somebody has to
+    look at them. kept: the lists that are known, see kept_list, the last one
+    first."""
+    lengths = [len(known) for fetched, known in kept if now - fetched <= KEEP_S]
+    if (lengths and len(signs) > MANY_SIGNS
+            and len(signs) >= MOST_GROWTH * max(lengths)):
+        problem = "it has %s signs, no list of the last 14 days had over %d" % (
+            about(len(signs)), max(lengths))
+    elif kept and MOST_NEW < count_new(signs, [
+            sign for _, known in kept for sign in known]):
+        problem = "it has %s signs that were not in the last one" % about(
+            MOST_NEW)
+    else:
+        return
+    # The last list has all signs that had come up to the day before it.
+    raise NotAList(
+        "%s. When they are real, start this workflow by hand with accept_loss. "
+        "When somebody has sent nonsense, start the workflow erase_sign of the "
+        "server with the day on which it came, %s or a later one" % (
+            problem, time.strftime("%Y-%m-%d", time.gmtime(
+                kept[0][0] + VIETNAM_S))))
 
 
 def newest_list(folder, address, now, say, any_number=False):
@@ -264,31 +306,29 @@ def newest_list(folder, address, now, say, any_number=False):
     somebody should know something. any_number takes a list that has grown all
     too fast as well: somebody has looked at it.
     """
-    path = os.path.join(folder, KEPT)
-    kept = kept_list(path, now)
+    path, long_path = [os.path.join(folder, name) for name in (KEPT, LONGEST)]
+    last, longest = kept_list(path), kept_list(long_path)
+    if longest is not None and now - longest[0] > KEEP_S:
+        longest = None
     try:
         blob = fetch(address)
-        read_list(blob)
-        count = len(lines_of(blob))
-        longest = kept[1] if kept is not None else (0, now)
-        if (kept is not None and not any_number and count > MANY_LINES
-                and count >= MOST_GROWTH * longest[0]):
-            raise NotAList("it has %s lines, no list of the last 14 days had "
-                           "over %d" % (about(count), longest[0]))
-        head, rest = blob.split(b"\n", 1) if b"\n" in blob else (blob, b"")
-        with open(path + ".part", "wb") as handle:
-            handle.write(b"%s\n# fetched %d\n# %d lines at %d\n%s" % (
-                (head, now) + max(longest, (count, int(now))) + (rest,)))
-        os.replace(path + ".part", path)
+        signs = read_list(blob)[0]
+        if not any_number:
+            # A list may be empty for an hour and whole again in the next one.
+            # Compared with the empty one alone it would look like a flood.
+            look_for_a_flood(signs, [one for one in (last, longest)
+                                     if one is not None], now)
+        keep(path, blob, now)
+        if longest is None or len(signs) >= len(longest[1]):
+            keep(long_path, blob, now)
         return path
     except (OSError, NotAList) as problem:
-        if kept is None:
+        # One that is too old for the pack still tells what is new.
+        if last is None or now - last[0] > KEEP_S:
             say("no signs of riders: %s" % problem)
-            if os.path.exists(path):
-                os.remove(path)     # too old, or damaged
             return None
         say("the signs of riders are the ones of %s: %s" % (time.strftime(
-            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(kept[0])), problem))
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(last[0])), problem))
         return path
 
 
@@ -478,7 +518,7 @@ class Lanes(object):
     def bend(self, lane, other):
         """How little the other lane looks like the same road behind this one,
         in degrees, None when it is another road."""
-        kinds = [self.roads[number][0]["highway"] for number, _ in (lane, other)]
+        kinds = [self.roads[one[0]][0]["highway"] for one in (lane, other)]
         if lane[0] == other[0] or (kinds[0].endswith("_link")
                                    != kinds[1].endswith("_link")):
             return None

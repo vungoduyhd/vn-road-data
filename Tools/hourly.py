@@ -28,8 +28,9 @@ One run does this:
    The signs that riders have written down come from the server at --signs, see
    rider_signs.py. They may come and go: whatever happens to that server or to
    its list, the rest of the pack is published. DIR/signs.tsv holds the last
-   good list, which stands in for up to 14 days. A list that is ten times as
-   long as any in these 14 days waits for a run by hand with --accept-loss.
+   good list, which stands in for up to 14 days. A list with over 1,000 new
+   signs, or ten times as long as any in these 14 days, waits for a run by hand
+   with --accept-loss, or until the server has erased what is nonsense.
 4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
@@ -931,7 +932,7 @@ def main(argv=None):
                              "head of the file (default: hand)")
     parser.add_argument("--accept-loss", action="store_true",
                         help="publish also when over 25 percent are gone, or "
-                             "with ten times as many signs of riders")
+                             "with over 1,000 new signs of riders")
     args = parser.parse_args(argv)
     if args.accept_loss and args.started_by != "hand":
         parser.error("--accept-loss is for a run by hand")

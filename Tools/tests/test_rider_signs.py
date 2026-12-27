@@ -50,8 +50,8 @@ def listing(*lines, head="# NaviTap signs 2"):
 
 
 def many(count):
-    """So many signs past the market. The next one always says something else, so
-    none of them is joined with another."""
+    """So many signs past the market. The next one always says something else,
+    so none of them is joined with another."""
     return [line((1077240 + number // 500, 10669550 + number % 500),
                  kmh=20 + 10 * (number % 2) + 20 * (number // 500))
             for number in range(count)]
@@ -427,7 +427,7 @@ class AlongTests(unittest.TestCase):
         # Another sign stands close before the corner, or close behind it.
         self.assertEqual(self.joined((0,), (190,), ((8, 200), north), roads=(
             ((0, -1000), (0, 200), (400, 200)),)), [(0, 2), (2, 1)])
-        # A road that bends within 30 metres turns a corner, a wide bend is none.
+        # A bend within 30 metres is a corner, too, and a wide one is none.
         for radius, is_one in ((20, False), (60, True)):
             bow = tuple((radius - radius * math.cos(step / 10),
                          200 + radius * math.sin(step / 10))
@@ -823,6 +823,11 @@ class HourTestCase(test_hourly.HourlyTestCase):
     def kept(self):
         return os.path.exists(os.path.join(self.path("work"), "signs.tsv"))
 
+    def forget(self):
+        """The folder of the job without the lists of the hours before."""
+        for name in ("signs.tsv", "signs-longest.tsv"):
+            os.remove(os.path.join(self.path("work"), name))
+
 
 class RoadsAroundTests(HourTestCase):
 
@@ -887,7 +892,7 @@ class ServerTests(HourTestCase):
                 (listing("limit 50"), "none of its 1 lines"),
                 (listing("#" * 2000000), "over 2000000 bytes"),
                 (test_hourly.Slow(whole, 0.2), "too slow"),
-                (flood, "it has 500 or more lines, no list of the last 14 "
+                (flood, "it has 500 or more signs, no list of the last 14 "
                         "days had over 1")), 1):
             self.server.files["/v1/signs.tsv"] = answer
             self.server.asked.clear()
@@ -956,10 +961,9 @@ class ServerTests(HourTestCase):
         self.server.files["/v1/signs.tsv"] = 503
         self.let_hours_pass(4, 14 * 24 + 4)
         self.assertEqual(len(self.run_at(14 * 24)), 1)
-        self.assertTrue(self.kept())
         self.assertEqual(self.run_at(14 * 24 + 1), [])
         self.assertIn("no signs of riders: no answer", self.text)
-        self.assertFalse(self.kept(), "nobody needs it any more")
+        self.assertTrue(self.kept(), "it tells what is new later on")
 
     def test_they_come_and_go(self):
         """All at once, and no guard holds back the rest."""
@@ -975,13 +979,14 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(0)), 50)
         self.hand_out(*lines)
         self.assertEqual(len(self.run_at(1)), 50)
-        self.assertIn("it has 500 or more lines, no list of the last 14 days "
-                      "had over 50", self.text)
+        self.assertIn("it has 500 or more signs, no list of the last 14 days "
+                      "had over 50. When they are real, start this workflow by "
+                      "hand with accept_loss.", self.text)
         self.hand_out(*lines[:51])
         self.assertEqual(len(self.run_at(2)), 51)
         self.hand_out(*lines)
         self.assertEqual(len(self.run_at(3)), 501, "not even ten times")
-        os.remove(os.path.join(self.path("work"), "signs.tsv"))
+        self.forget()
         self.hand_out(*lines[:50])
         self.assertEqual(len(self.run_at(4)), 50)
         self.hand_out(*lines)
@@ -989,29 +994,122 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 501)
         self.assertEqual(len(self.run_at(7)), 501)
 
+    def test_a_thousand_new_signs_and_one_wait_for_somebody_who_looks(self):
+        lines = many(1501)       # every 500 have two numbers of their own
+        self.hand_out(*lines[:500])
+        self.assertEqual(len(self.run_at(0)), 500, "there is no other yet")
+        self.hand_out(*lines)
+        for hour in (1, 2):
+            self.assertEqual(len(self.run_at(hour)), 500)
+            # The one of the first hour came at 10:11 in Vietnam.
+            self.assertIn(
+                "::warning::the signs of riders are the ones of 2026-12-25T03:"
+                "11:40Z: it has 1000 or more signs that were not in the last "
+                "one. When they are real, start this workflow by hand with "
+                "accept_loss. When somebody has sent nonsense, start the "
+                "workflow erase_sign of the server with the day on which it "
+                "came, 2026-12-25 or a later one\n", self.text)
+        self.hand_out(*lines[:1500])
+        self.assertEqual(len(self.run_at(3)), 1500)
+        self.assertNotIn("::warning::", self.text)
+        self.forget()
+        self.hand_out(*lines[:500])
+        self.run_at(4)
+        self.hand_out(*lines)
+        self.assertEqual(len(self.run_at(5)), 500)
+        self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 1501)
+        self.assertEqual(len(self.run_at(7)), 1501)
+        self.assertNotIn("::warning::", self.text)
+
+    def list_at(self, now, *lines, by_hand=False):
+        """(how many lines count at this time, what was said about it)."""
+        self.hand_out(*lines)
+        said = []
+        path = rider_signs.newest_list(self.folder, self.address, now,
+                                       said.append, by_hand)
+        if path is None:
+            return 0, " ".join(said)
+        with open(path, "rb") as handle:
+            return len(rider_signs.lines_of(handle.read())), " ".join(said)
+
+    def test_the_day_of_the_nonsense_is_the_one_in_vietnam(self):
+        """What came on a day is in the list from midnight there. The last good
+        list says on which day it began, also many hours later."""
+        lines, evening = many(1100), 1798131000     # 2026-12-24T16:50Z
+        self.assertEqual(self.list_at(evening, *lines[:9])[0], 9)
+        for hour in (1, 30):
+            count, said = self.list_at(evening + hour * HOUR, *lines)
+            self.assertEqual(count, 9)
+            self.assertIn("came, 2026-12-24 or a later one", said)
+        self.list_at(evening + HOUR, *lines[:9])     # 00:50 in Vietnam
+        self.assertIn("came, 2026-12-25 or a later one",
+                      self.list_at(evening + 2 * HOUR, *lines)[1])
+
+    def test_a_flood_does_not_come_in_when_nobody_looks_for_14_days(self):
+        """There are no signs then, which is better than nonsense."""
+        lines, day = many(1100), 86400
+        self.list_at(0, *lines[:9])
+        self.assertEqual(self.list_at(14 * day, *lines)[0], 9)
+        for days in (15, 99):
+            count, said = self.list_at(days * day, *lines)
+            self.assertEqual(count, 0)
+            self.assertIn("no signs of riders: it has 1000 or more signs that "
+                          "were not in the last one", said)
+        self.assertEqual(self.list_at(100 * day, *lines, by_hand=True)[0], 1100)
+        # And a server that was away for so long comes back with what it had.
+        self.assertEqual(self.list_at(200 * day, *lines, line(HOAN_KIEM)),
+                         (1101, ""))
+
+    def test_what_is_new(self):
+        """A sign moves a little when one more rider has written it down."""
+        def sign(north, east, kind=0, kmh=50, heading=90, vehicle=1, reports=1):
+            lat, lon = spot(north, east)
+            return (kind, kmh, round(lat * 1e5), round(lon * 1e5), heading,
+                    vehicle, reports)
+
+        known = [sign(0, 0), sign(0, 900, heading=350)]
+        for one, is_new in (
+                (sign(0, 0), False), (sign(0, 0, reports=7), False),
+                (sign(58, 0), False), (sign(0, -58), False),
+                (sign(62, 0), True), (sign(0, -62), True),
+                (sign(0, 0, heading=129), False),
+                (sign(0, 0, heading=131), True),
+                (sign(0, 900, heading=20), False), (sign(0, 0, kmh=60), True),
+                (sign(0, 0, vehicle=2), True), (sign(0, 0, kind=1), True)):
+            self.assertEqual(rider_signs.count_new([one], known), is_new, one)
+        self.assertEqual(rider_signs.count_new(known + [sign(0, 400)], known),
+                         1)
+
     def test_an_empty_hour_does_not_lock_the_signs_out(self):
         """The server has nothing for an hour, or lost most of it, and then all
         is there again. That is no flood."""
-        lines = many(501)
+        lines = many(1200)
         for few in (0, 50):
-            for hour, count in enumerate((501, few, few, 501)):
+            for hour, count in enumerate((1200, few, few, 1200)):
                 self.hand_out(*lines[:count])
                 self.assertEqual(len(self.run_at(hour)), count, (few, hour))
                 self.assertNotIn("::warning::", self.text)
+            self.forget()
 
     def test_how_long_a_long_list_is_remembered(self):
-        """For 14 days, whatever came after it."""
-        path = self.path("signs.tsv")
-        lines = many(501)
-        for last, expected in ((14, 501), (14.1, 3)):
-            for day, count in ((0, 501), (7, 3), (13, 3), (last, 501)):
-                self.hand_out(*lines[:count])
-                rider_signs.newest_list(self.folder, self.address,
-                                        day * 86400, lambda text: None)
-            with open(path, "rb") as handle:
-                self.assertEqual(len(rider_signs.lines_of(handle.read())),
-                                 expected, last)
-            os.remove(path)
+        """For 14 days, whatever came after it, to compare its length and its
+        signs."""
+        for few, count in ((3, 501), (200, 1300)):
+            lines = many(count)
+            for last, expected in ((14, count), (14.1, few)):
+                for day, now in ((0, count), (7, few), (13, few),
+                                 (last, count)):
+                    found = self.list_at(day * 86400, *lines[:now])[0]
+                self.assertEqual(found, expected, last)
+                for name in ("signs.tsv", "signs-longest.tsv"):
+                    os.remove(self.path(name))
+
+    def test_the_longest_list_grows_with_the_others(self):
+        lines = many(1900)
+        for day, count in ((0, 150), (1, 1000), (2, 1900), (12, 1900), (20, 0),
+                           (20.1, 1900)):
+            self.assertEqual(self.list_at(day * 86400, *lines[:count]),
+                             (count, ""), day)
 
     def test_a_trouble_with_the_signs_alone(self):
         """The pack comes without them then, and the next one has them."""

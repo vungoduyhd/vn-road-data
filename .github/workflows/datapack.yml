@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       accept_loss:
-        description: "Publish also when over 25 percent of the points, of one kind of point or of the roads are gone, or with ten times as many signs of riders"
+        description: "Publish also when over 25 percent of the points, of one kind of point or of the roads are gone, or with over 1,000 new signs of riders"
         type: boolean
         default: false
 
