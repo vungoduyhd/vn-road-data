@@ -415,20 +415,24 @@ REPORTED_BEND = 0.35             # a road may swing out so far beside the straig
 
 
 class Reported(object):
-    """One line of vn_reported.tsv: a road has a median, or has none, from one place to another."""
+    """One line of vn_reported.tsv: a road has a median, or has none, from one place to another, or as a whole around a place."""
 
-    def __init__(self, name, start, end, median):
+    def __init__(self, name, start, end, reach, median):
         self.key = name_key(name)
         self.refs = ref_keys("", name) or frozenset((plain(name).replace(" ", ""),))
         self.start = start       # (lat5, lon5)
-        self.end = end
+        self.end = end           # the same, or None for the whole road
+        self.reach = reach       # so many metres around start the whole road is meant
         self.median = median     # 1 or 0
 
     def is_about(self, road):
-        return bool(road.key and road.key == self.key or road.refs & self.refs)
+        # The number has to be that of the road itself: "Song hành Quốc lộ 20" only runs beside it.
+        return bool(road.key and road.key == self.key or road.ref and ref_keys(road.ref, "") & self.refs)
 
     def covers(self, place):
         """True between the two ends and not far beside the line that joins them."""
+        if self.end is None:
+            return base.metres(self.start, place) <= self.reach
         shrink = math.cos(math.radians(self.start[0] * 1e-5)) * M
         x, y = (self.end[1] - self.start[1]) * shrink, (self.end[0] - self.start[0]) * M
         px, py = (place[1] - self.start[1]) * shrink, (place[0] - self.start[0]) * M
@@ -451,8 +455,8 @@ def read_reported(lines):
         row = dict(zip(head, fields))
         if row["median"] not in ("yes", "no"):
             raise ValueError("neither yes nor no: " + line)
-        ends = [(pack.e5(float(row[end + "_lat"])), pack.e5(float(row[end + "_lon"]))) for end in ("from", "to")]
-        found.append(Reported(row["road"], ends[0], ends[1], 1 if row["median"] == "yes" else 0))
+        ends = [(pack.e5(float(row[end + "_lat"])), pack.e5(float(row[end + "_lon"]))) if row[end + "_lat"] else None for end in ("from", "to")]
+        found.append(Reported(row["road"], ends[0], ends[1], float(row["reach_m"]) if ends[1] is None else 0.0, 1 if row["median"] == "yes" else 0))
     return found
 
 
@@ -558,6 +562,7 @@ SCORE_LIT = 0.5288
 SCORE_STREET = 0.5737            # the name of the road is that of a street
 SCORE_CLASS = {1: -3.1072, 2: -1.9629, 3: -1.2897, 4: -0.7879}   # a national road runs through houses at 80 far more often than a street
 SCORE_BENDS = 2.4990             # on smaller roads with a bend of 90 degrees and more on every 100 m: the signs in the mountains say 50
+SCORE_BENDS_MOST = 0.5           # more than that they do not say for a town that is certain: a pass between woods is none
 SCORE_CITY = 1.0422              # around the two big cities the same kind of road has the number of a town more often than elsewhere
 CITY = (1020000, 10620000, 1135000, 10735000)       # Hồ Chí Minh City: south, west, north, east
 HANOI = (2060000, 10530000, 2140000, 10630000)
@@ -644,7 +649,7 @@ class Stretch(object):
     def __init__(self, size, score, bends, border, never, surely, said):
         self.size = size
         self.score = score       # above 0 for built up
-        self.bends = bends       # what the bends add to it. They speak against the number of outside, but they are no town
+        self.bends = bends       # what the bends add to it
         self.border = border     # below that score it is outside
         self.never = never       # not outside, whatever the score
         self.surely = surely     # it may be outside for certain
@@ -927,10 +932,11 @@ def zones_along(parts):
             last += 1
         if state == 1:
             above, below = BUILT_UP, LIKELY_BUILT_UP
-            inner = [score - SURE for score in scores[first:last]]
+            inner = [score + min(SCORE_BENDS_MOST, bend) - SURE for score, bend in zip(scores[first:last], bends[first:last])]
         else:
             above, below = LIKELY_OUTSIDE, OUTSIDE
-            inner = [score - part.border - OUTSIDE_SURE if part.surely else SCORE_MOST for part, score in zip(parts[first:last], scores[first:last])]
+            inner = [score + bend - part.border - OUTSIDE_SURE if part.surely else SCORE_MOST
+                     for part, score, bend in zip(parts[first:last], scores[first:last], bends[first:last])]
         runs.extend([part, above if side == 1 else below, 1] for part, side, _ in segments(sizes[first:last], inner))
         first = last
     return runs

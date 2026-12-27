@@ -214,11 +214,11 @@ class Medians(unittest.TestCase):
 class ReportedMedians(unittest.TestCase):
     """What vn_reported.tsv says about roads that the map draws as one line."""
 
-    HEAD = "road\tfrom_lat\tfrom_lon\tto_lat\tto_lon\tmedian\tsource\n"
+    HEAD = "road\tfrom_lat\tfrom_lon\tto_lat\tto_lon\treach_m\tmedian\tsource\n"
 
-    def report(self, name, start, end, median="yes"):
-        places = [value * 1e-5 for point in (at(*start), at(*end)) for value in point]
-        return kinds.read_reported([self.HEAD, "%s\t%.5f\t%.5f\t%.5f\t%.5f\t%s\thttps://example.org\n" % ((name,) + tuple(places) + (median,))])
+    def report(self, name, start, end, median="yes", reach=0):
+        places = ["%.5f" % (value * 1e-5) for point in (start, end) if point for value in at(*point)] + ([] if end else ["", ""])
+        return kinds.read_reported([self.HEAD, "\t".join([name] + places + [str(reach) if reach else "", median, "https://example.org\n"])])
 
     def runs(self, reported, name="Đồng Khởi", ref="", flags=0, **more):
         area = Map()
@@ -237,6 +237,15 @@ class ReportedMedians(unittest.TestCase):
         self.assertEqual(self.runs(self.report("Phạm Văn Thuận", (1000, 0), (3000, 0))), [(5000, 0)])
         self.assertEqual(self.runs(self.report("Quốc lộ 56", (1000, 0), (3000, 0)), name="Trần Hưng Đạo", ref="QL.56"), [(900, 0), (2200, 3), (1900, 0)])
         self.assertEqual(self.runs(self.report("ĐT.746", (1000, 0), (3000, 0)), name="Đường tỉnh 746", ref="ĐT.746"), [(900, 0), (2200, 3), (1900, 0)])
+
+    def test_not_the_road_beside_the_one_with_the_number(self):
+        reported = self.report("Quốc lộ 20", (0, 0), (5000, 0))
+        for name, ref, expected in (("Quốc lộ 20", "QL.20", 3), ("Lê Lợi", "QL.20", 3), ("Song hành Quốc lộ 20", "", 0), ("Đường Quốc lộ 20 cũ", "", 0)):
+            self.assertEqual(self.runs(reported, name=name, ref=ref), [(5000, expected)], name)
+
+    def test_the_whole_road_around_a_place(self):
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (2000, 0), None, reach=3500)), [(5000, 3)])
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (0, 0), None, reach=2000)), [(2000, 3), (3000, 0)])
 
     def test_not_the_road_of_the_same_name_in_the_next_town(self):
         self.assertEqual(self.runs(self.report("Đồng Khởi", (1000, 9000), (3000, 9000))), [(5000, 0)])
@@ -259,7 +268,7 @@ class ReportedMedians(unittest.TestCase):
                 rows = kinds.read_reported(lines)
             self.assertGreater(len(rows), 0)
             for row in rows:
-                self.assertTrue(row.key and pack.inside_pack_box(row.start[0], row.start[1], row.end[0], row.end[1]), row.key)
+                self.assertTrue(row.key and all(pack.inside_pack_box(*(place + place)) for place in (row.start, row.end) if place), row.key)
 
 
 class ShortPieces(unittest.TestCase):
