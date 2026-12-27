@@ -11,6 +11,7 @@ import os
 import random
 import re
 import socket
+import threading
 import time
 import unittest
 from unittest import mock
@@ -237,7 +238,9 @@ class BesideTests(unittest.TestCase):
 
     def test_what_is_a_road(self):
         for highway, expected in (
-                ("motorway", True), ("service", True), ("path", True),
+                ("motorway", True), ("trunk_link", True), ("road", True),
+                ("unclassified", True), ("living_street", True),
+                ("service", True), ("track", True), ("path", True),
                 ("footway", False), ("steps", False), ("proposed", False),
                 ("construction", False)):
             self.assertEqual(self.counts((5, 0, 90), highway=highway),
@@ -245,6 +248,23 @@ class BesideTests(unittest.TestCase):
         self.assertFalse(rider_signs.beside_a_road(
             [(0, 50) + BEN_THANH + (90, 1, 1)],
             [({"railway": "rail"}, [spot(0, -300), spot(0, 300)])]))
+
+    def test_a_road_across_the_edge_of_a_cell(self):
+        """The signs wait in cells of a grid. Five metres are five metres,
+        also from one cell to the next."""
+        for sign, heading, start, end in (
+                ((1077295, 10669850), 90, (1077300, 10669820),
+                 (1077300, 10669880)),
+                ((1077305, 10669850), 90, (1077299, 10669820),
+                 (1077299, 10669880)),
+                ((1077250, 10669895), 0, (1077220, 10669900),
+                 (1077280, 10669900)),
+                ((1077250, 10669905), 0, (1077220, 10669899),
+                 (1077280, 10669899))):
+            signs = [(0, 50) + sign + (heading, 1, 1)]
+            road = {"highway": "residential"}, [
+                (lat5 / 1e5, lon5 / 1e5) for lat5, lon5 in (start, end)]
+            self.assertEqual(rider_signs.beside_a_road(signs, [road]), signs)
 
     def test_a_place_of_the_road_that_is_not_known(self):
         self.assertTrue(self.counts((5, 0, 90), (None, (0, -9), (0, 9))))
@@ -346,6 +366,21 @@ class PackTests(PackTestCase):
         # The name of the road and the days stay out of it.
         for word in ("L\u00ea L\u1ee3i", days_ago(40), days_ago(33)):
             self.assertNotIn(word.encode("utf-8"), self.read("new.wnpack"))
+
+    def test_they_stand_behind_the_signs_that_forbid_a_turn(self):
+        osm = small_map()
+        for number, place in ((60, (500, 0)), (61, (500, 200)),
+                              (62, (700, 200))):
+            osm.node(number, *spot(*place))
+        osm.way(60, [60, 61], {"highway": "primary"})
+        osm.way(61, [61, 62], {"highway": "primary"})
+        osm.relation(1, [("way", 60, "from"), ("node", 61, "via"),
+                         ("way", 61, "to")],
+                     {"type": "restriction", "restriction": "no_left_turn"})
+        code, text = self.with_signs(line(), line(kmh=60), osm=osm)
+        self.assertEqual(code, 0, text)
+        self.assertEqual([one[0] for one in self.read("new.wnpack").decode(
+            "utf-8").split("\n")[-4:-1]], ["T", "S", "S"])
 
     def test_without_a_sign_the_pack_is_the_same_as_before(self):
         self.assertEqual(self.build(small_map(), out="without.wnpack")[0], 0)
@@ -526,8 +561,10 @@ class HourTestCase(test_hourly.HourlyTestCase):
         test_hourly.road(osm, 90, (900, 901), highway="residential")
         self.put_extract(osm, test_hourly.START + 3 * HOUR + 60)
         self.address = self.server.address + "/v1/signs.tsv"
-        for name, value in (("WAITS_S", (0, 0)), ("SILENCE_S", 0.3),
-                            ("LONGEST_S", 0.3)):
+        # Long enough for a computer that is busy: the job runs these tests,
+        # and while one of them fails, it publishes nothing.
+        for name, value in (("WAITS_S", (0, 0)), ("SILENCE_S", 1),
+                            ("LONGEST_S", 1)):
             patch = mock.patch.object(rider_signs, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -635,6 +672,50 @@ class ServerTests(HourTestCase):
         self.address = self.server.address + "/v1/signs.tsv"
         self.server.files["/v1/signs.tsv"] = whole
         self.assertEqual(self.run_at(11), ["S 0 60 1077250 10669800 90 1 1"])
+
+    def test_a_list_that_breaks_off(self):
+        """What has arrived looks like a shorter list. It is none."""
+        asked, part = [], listing(line())
+        head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(
+            listing(line(), line(kmh=60)))
+
+        def answer(server):
+            for _ in rider_signs.WAITS_S:
+                with server.accept()[0] as call:
+                    asked.append(call.recv(4096))
+                    call.sendall(head + part)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            thread = threading.Thread(target=answer, args=(server,),
+                                      daemon=True)
+            thread.start()
+            with self.assertRaisesRegex(OSError, "only %d of the bytes" %
+                                        len(part)):
+                rider_signs.fetch("http://127.0.0.1:%d/v1/signs.tsv" %
+                                  server.getsockname()[1])
+            thread.join()
+        # And the server learns nothing about who asks, or about the computer.
+        self.assertEqual(len(asked), 2)
+        for request in asked:
+            self.assertIn(b"\r\nUser-Agent: vn-pack-builder/1.0\r\n", request)
+            self.assertNotIn(b"ython", request)
+
+    def test_a_list_that_cannot_be_written_down(self):
+        """The one of the hour before stays whole then."""
+        path = self.path("signs.tsv")
+        self.hand_out(line())
+        rider_signs.newest_list(self.folder, self.address, 1000, self.fail)
+        with open(path, "rb") as handle:
+            before = handle.read()
+        self.hand_out(line(kmh=60))
+        said = []
+        with mock.patch.object(rider_signs.os, "replace",
+                               side_effect=OSError("no space left")):
+            self.assertEqual(rider_signs.newest_list(
+                self.folder, self.address, 2000, said.append), path)
+        self.assertIn("no space left", said[0])
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
 
     def test_they_stay_for_14_days(self):
         self.hand_out(line())
