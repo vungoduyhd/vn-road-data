@@ -164,6 +164,25 @@ class Forks(unittest.TestCase):
         self.assertEqual(town_of("Cầu vượt Đường Sắt", cls=RESIDENTIAL).find(), [])
         self.assertEqual(town_of("Cầu vượt Đường Sắt", far=400).find(), [])
 
+    def test_a_road_over_a_ditch_is_no_bridge_to_a_rider(self):
+        def town_of(name, end):
+            town = Town()
+            town.road([(-300, 0), (0, 0)], name="Phố Dài")
+            town.road([(0, 0), (90, 0)], name="Phố Dài")
+            town.road([(90, 0), (end, 0)], name=name, flags=BRIDGE)
+            town.road([(end, 0), (500, 0)], name="Phố Dài")
+            town.road([(0, 0), (25, -10), (95, -10), (95, -200)], cls=RESIDENTIAL, oneway=0, name="Bờ Kênh")
+            return town
+        self.assertEqual(town_of("Phố Dài", 105).find(), [])
+        self.assertEqual(len(town_of("Cầu Kênh", 105).find()), 1)
+        self.assertEqual(len(town_of("Phố Dài", 120).find()), 1)
+
+    def test_the_way_out_of_a_roundabout_is_no_fork(self):
+        town = Town()
+        overpass(town)
+        town.ways[0].flags = base.F_ROUNDABOUT
+        self.assertEqual(town.find(), [])
+
     def test_two_bridges_side_by_side_are_no_choice(self):
         town = Town()
         overpass(town)

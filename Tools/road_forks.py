@@ -65,6 +65,7 @@ CONNECTOR_MAX = 80.0
 CROSSING_M = 20.0                # the middle road of a wide street is often tied to its sides only by the streets that cross
 CROSSING_MAX = 115.0
 TUNNEL_MIN_M = 40.0              # the road beneath a footbridge or a building is no tunnel, unless it is called one
+DITCH_M = 20.0                   # a shorter bridge without a name of its own is a road over a ditch, nobody sees a bridge there
 OVERPASS_MAX_M = 200.0           # a longer bridge without a name may cross a river together with the road on its bank
 CROSSED_CLASS = 3                # secondary roads and larger ones: the small ones run along every canal
 ELEVATED_M = 900.0               # a nameless bridge from this length on is an elevated road
@@ -615,6 +616,11 @@ def worth_a_word(fork):
     if fork.up_way.cls in SMALL and fork.in_way.cls in SMALL:
         return False
     if fork.kind == TUNNEL and fork.run < TUNNEL_MIN_M and not bridge_name(fork.name):
+        return False
+    if fork.kind == WATER and fork.run < DITCH_M and not bridge_name(fork.name):
+        return False
+    # In a roundabout the route counts the exits, and left and right mean nothing there.
+    if fork.in_way.flags & base.F_ROUNDABOUT:
         return False
     # The way onto an expressway is told as such. That it has a bridge somewhere is nothing a rider sees.
     return not (fork.up_way.cls in MOTORWAY and fork.kind in (OVERPASS, WATER))
