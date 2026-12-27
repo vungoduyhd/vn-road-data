@@ -19,6 +19,11 @@ TRUNK, PRIMARY, SECONDARY, TERTIARY, RESIDENTIAL, PRIMARY_LINK = 1, 2, 3, 4, 6, 
 # What road_base.SURROUNDINGS holds in the middle of a town and between rice fields.
 TOWN = "".join(base.letter(v) for v in (2500, 20000, 0, 0, 100, 800, 10, 60, 100, 0)) + "@" + base.letter(1)
 LAND = "".join(base.letter(v) for v in (0, 600, 100, 800, 0, 0, 0, 0, 0, 80)) + "A" + base.letter(0)
+# And road_base.ROOFS: a row of houses on both sides of the road, or none far and wide.
+HOUSES = "".join(base.letter(v) for v in (180, 1500, 100, 90))
+NO_HOUSES = "".join(base.letter(v) for v in (0, 10, 0, 0))
+# So far north that the numbers around Ho Chi Minh City do not count.
+FAR = 120000
 
 
 def at(east, north):
@@ -33,6 +38,9 @@ class Map(object):
         self.towns = []
         self.ground = "A"        # "@" stands for a ward, "A" for a rural commune
         self.lived_in = TOWN
+        self.land = LAND
+        self.rows = []           # where houses stand along the roads although the map knows nothing else there
+        self.reported = []
 
     def road(self, points, cls=PRIMARY, oneway=0, lanes=0, speed=0, flags=0, name="", ref=""):
         road = kinds.Road(len(self.country.roads) + 1, cls, oneway, lanes, 0, speed, flags,
@@ -43,19 +51,27 @@ class Map(object):
     def town(self, west, east, south=-1500, north=1500):
         self.towns.append((at(west, south), at(east, north)))
 
+    def roofs(self, road):
+        """The houses along the road as road_base.py writes them."""
+        text = []
+        for start, end in base.stretches(road.length, base.SAMPLE_M):
+            lat, lon = road.place((start + end) / 2.0)
+            text.append(HOUSES if any(low[0] <= lat <= high[0] and low[1] <= lon <= high[1] for low, high in self.towns + self.rows) else NO_HOUSES)
+        return "".join(text)
+
     def letters(self, road):
         """The surroundings as road_base.py writes them."""
         text = []
         for start, end in base.stretches(road.length, base.SAMPLE_M):
             lat, lon = road.place((start + end) / 2.0)
             lived_in = any(low[0] <= lat <= high[0] and low[1] <= lon <= high[1] for low, high in self.towns)
-            text.append(self.lived_in if lived_in else LAND[:10] + self.ground + LAND[11:])
+            text.append(self.lived_in if lived_in else self.land[:10] + self.ground + self.land[11:])
         return "".join(text)
 
     def work(self):
         for road in self.country.roads:
-            road.around = self.letters(road)
-        strokes = kinds.work_out(self.country)
+            road.around, road.roofs = self.letters(road), self.roofs(road)
+        strokes = kinds.work_out(self.country, reported=self.reported)
         return kinds.lines_of(strokes, self.country.roads, kinds.choose_roads(self.country.roads, strokes))
 
     def kinds_of(self, road):
@@ -150,6 +166,18 @@ class Medians(unittest.TestCase):
         area.work()
         self.assertEqual([area.kinds_of(road) for road in (side, big, back)], [[(1, 1)], [(2, 1)], [(2, 1)]])
 
+    def test_one_lane_with_the_other_side_beside_it_is_a_road_with_a_median(self):
+        # The law asks for the median and not for the lanes.
+        self.assertEqual(self.pair(10, "Nguyễn Thị Thập", "Nguyễn Thị Thập", lanes=1), ([(2, 1)], [(2, 1)]))
+        self.assertEqual(self.pair(30, "Hoàng Sa", "Trường Sa", lanes=1), ([(1, 1)], [(1, 1)]))
+        self.assertEqual(self.pair(-10, lanes=1), ([(1, 1)], [(1, 1)]))
+        self.assertEqual(self.pair(50, "Song Hành Quốc Lộ 50", "Song Hành Quốc Lộ 50", lanes=1), ([(1, 1)], [(1, 1)]))
+
+    def test_the_two_banks_of_a_canal_are_no_sides_of_a_road(self):
+        for name, gap, expected in (("Đường Kênh Tân Hóa", 28, 1), ("Kênh Nước Đen", 26, 1), ("Đường Kênh Tân Hóa", 12, 2), ("Cầu Kênh Tẻ", 28, 2), ("Cộng Hòa", 28, 2)):
+            for lanes in (0, 1):
+                self.assertEqual(self.pair(gap, name, name, lanes=lanes), ([(expected, 1)], [(expected, 1)]), (name, gap, lanes))
+
     def test_a_small_street_needs_three_lanes_for_the_higher_number(self):
         for lanes, expected in ((0, 1), (2, 1), (3, 2)):
             south, north = self.pair(12, cls=RESIDENTIAL, lanes=lanes)
@@ -181,6 +209,57 @@ class Medians(unittest.TestCase):
         road = area.road(line(0, 3000), oneway=1, lanes=3, flags=base.F_NO_MOTORBIKES)
         area.work()
         self.assertEqual(area.kinds_of(road), [(12, 1)])
+
+
+class ReportedMedians(unittest.TestCase):
+    """What vn_reported.tsv says about roads that the map draws as one line."""
+
+    HEAD = "road\tfrom_lat\tfrom_lon\tto_lat\tto_lon\tmedian\tsource\n"
+
+    def report(self, name, start, end, median="yes"):
+        places = [value * 1e-5 for point in (at(*start), at(*end)) for value in point]
+        return kinds.read_reported([self.HEAD, "%s\t%.5f\t%.5f\t%.5f\t%.5f\t%s\thttps://example.org\n" % ((name,) + tuple(places) + (median,))])
+
+    def runs(self, reported, name="Đồng Khởi", ref="", flags=0, **more):
+        area = Map()
+        area.town(-1000, 6000)
+        area.reported = reported
+        road = area.road(line(0, 5000), name=name, ref=ref, flags=flags, **more)
+        area.work()
+        return [(int(round(end - start, -2)), way) for start, end, way, _ in kinds.pieces_of(road)]
+
+    def test_from_one_place_to_the_other(self):
+        self.assertEqual(self.runs(self.report("Đường Đồng Khởi", (1000, 0), (3000, 0))), [(900, 0), (2200, 3), (1900, 0)])
+        # Whichever end comes first, and also where the end lies a few steps beside the line.
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (3000, 60), (1000, -60))), [(900, 0), (2200, 3), (1900, 0)])
+
+    def test_only_the_road_of_that_name_or_number(self):
+        self.assertEqual(self.runs(self.report("Phạm Văn Thuận", (1000, 0), (3000, 0))), [(5000, 0)])
+        self.assertEqual(self.runs(self.report("Quốc lộ 56", (1000, 0), (3000, 0)), name="Trần Hưng Đạo", ref="QL.56"), [(900, 0), (2200, 3), (1900, 0)])
+        self.assertEqual(self.runs(self.report("ĐT.746", (1000, 0), (3000, 0)), name="Đường tỉnh 746", ref="ĐT.746"), [(900, 0), (2200, 3), (1900, 0)])
+
+    def test_not_the_road_of_the_same_name_in_the_next_town(self):
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (1000, 9000), (3000, 9000))), [(5000, 0)])
+
+    def test_no_median_counts_more_than_the_tag(self):
+        self.assertEqual(self.runs([], flags=base.F_MEDIAN), [(5000, 3)])
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (0, 0), (5000, 0), "no"), flags=base.F_MEDIAN), [(5000, 0)])
+
+    def test_a_one_way_line_keeps_what_the_map_says(self):
+        self.assertEqual(self.runs(self.report("Đồng Khởi", (0, 0), (5000, 0), "yes"), oneway=1, lanes=1), [(5000, 1)])
+
+    def test_a_table_that_nobody_understands_stops_the_run(self):
+        with self.assertRaises(ValueError):
+            self.report("Đồng Khởi", (0, 0), (1000, 0), "maybe")
+        self.assertEqual(kinds.read_reported(["# only words\n", self.HEAD, "\n"]), [])
+
+    def test_the_table_of_the_tool_can_be_read(self):
+        if os.path.exists(kinds.REPORTED):
+            with open(kinds.REPORTED, encoding="utf-8") as lines:
+                rows = kinds.read_reported(lines)
+            self.assertGreater(len(rows), 0)
+            for row in rows:
+                self.assertTrue(row.key and pack.inside_pack_box(row.start[0], row.start[1], row.end[0], row.end[1]), row.key)
 
 
 class ShortPieces(unittest.TestCase):
@@ -276,7 +355,11 @@ class Followers(unittest.TestCase):
         area.road([(3000, 20), (-3000, 20)], oneway=1, lanes=2, name=name)
         ramp = area.road([(0, 0), (150, -60), (300, -200)], cls=PRIMARY_LINK, oneway=1, lanes=1)
         area.work()
-        self.assertEqual((area.kinds_of(road), area.kinds_of(ramp)), ([(2, 2)], [(2, 0)]))
+        for zone in (2, 3):
+            road.zones = [(0.0, road.length, zone)]
+            ramp.median, ramp.zones = [(0.0, ramp.length, 0, 1)], []
+            kinds.follow_the_road(area.country.roads)
+            self.assertEqual((area.kinds_of(road), area.kinds_of(ramp)), ([(2, zone)], [(2, 0)]))
 
 
 class Zones(unittest.TestCase):
@@ -312,26 +395,70 @@ class Zones(unittest.TestCase):
         area.work()
         self.assertEqual(area.kinds_of(road), [(0, 1)])
 
+    def zone_of(self, north=FAR, ground="A", houses=False, points=None, places=(), land=None, **more):
+        """The zone of a road of 5 km between fields."""
+        area = Map()
+        area.ground, area.land = ground, land or LAND
+        if houses:
+            area.rows.append((at(-1000, north - 1000), at(6000, north + 1000)))
+        area.country.places.extend(at(east, north + 200) + (kind, name) for east, kind, name in places)
+        road = area.road(points or line(0, 5000, north=north), **more)
+        area.work()
+        return [piece[3] for piece in kinds.pieces_of(road)]
+
     def test_a_ward_is_never_called_outside_lightly(self):
-        # Hardly anything around the road, but the ground belongs to a town.
-        for ground, expected in (("A", 2), ("@", 0)):
-            area = Map()
-            area.ground = ground
-            road = area.road(line(0, 5000), cls=PRIMARY, name="Đường Tránh")
-            area.work()
-            self.assertEqual(area.kinds_of(road), [(0, expected)])
+        # Hardly anything around the road, but the ground belongs to a town: never for certain, and the guess needs more.
+        self.assertEqual([self.zone_of(ground=ground, cls=TRUNK, name="Đường Tránh") for ground in "A@"], [[2], [3]])
+        self.assertEqual([self.zone_of(ground=ground, cls=TERTIARY, name="Đường Liên Xã") for ground in "A@"], [[3], [0]])
+
+    def test_a_road_lined_with_houses_is_not_outside_although_the_map_knows_no_house(self):
+        for cls, houses, expected in ((SECONDARY, False, 3), (SECONDARY, True, 0), (TERTIARY, False, 3), (TERTIARY, True, 0)):
+            self.assertEqual(self.zone_of(cls=cls, houses=houses, name="Đường tỉnh 830"), [expected], (cls, houses))
+
+    def test_a_base_without_the_houses_counts_as_the_mean_road(self):
+        letters = LAND
+        bare, lined = [kinds.place_score(letters, roofs, at(0, FAR)) for roofs in (NO_HOUSES, HOUSES)]
+        self.assertLess(bare + 0.5, kinds.place_score(letters, "", at(0, FAR)))
+        self.assertGreater(lined, kinds.place_score(letters, "", at(0, FAR)))
+
+    def test_outside_for_certain_only_on_national_roads(self):
+        # On the others the sign says 50 or 60 to a car as often as 80.
+        for cls, lanes, expected in ((TRUNK, 0, 2), (PRIMARY, 0, 3), (SECONDARY, 0, 3), (TRUNK, 2, 2), (PRIMARY, 2, 2), (SECONDARY, 2, 3)):
+            self.assertEqual(self.zone_of(cls=cls, lanes=lanes, oneway=1 if lanes else 0, name="Đường tỉnh 830"), [expected], (cls, lanes))
+
+    def test_the_number_with_a_median_needs_more_for_outside(self):
+        lanes_around = LAND[:1] + base.letter(12000) + LAND[2:]
+        for lanes, expected in ((0, 3), (2, 0)):
+            self.assertEqual(self.zone_of(cls=TERTIARY, lanes=lanes, oneway=1 if lanes else 0, name="Đường Liên Xã", land=lanes_around), [expected])
+
+    def test_a_small_road_full_of_bends_is_not_called_outside(self):
+        # The signs in the mountains say 50. But bends are no town: it is never certain.
+        zigzag = [(50 * i, FAR + (40 if i % 2 else 0)) for i in range(101)]
+        for cls, points, expected in ((TERTIARY, None, 3), (TERTIARY, zigzag, 0), (TRUNK, zigzag, 2)):
+            self.assertEqual(self.zone_of(cls=cls, points=points, name="Đường Liên Xã" if cls == TERTIARY else "Quốc lộ 14"), [expected])
+
+    def test_around_the_two_big_cities_the_signs_say_town_more_often(self):
+        hanoi = int(round((2100000 - LAT) * kinds.M))
+        for north, expected in ((0, 0), (FAR, 3)):
+            self.assertEqual(self.zone_of(north=north, cls=TERTIARY, name="Đường Liên Xã"), [expected], north)
+        self.assertGreater(kinds.place_score(LAND, NO_HOUSES, (2100000, 10580000)), kinds.place_score(LAND, NO_HOUSES, at(0, hanoi)) + 0.5)
+
+    def test_the_likelier_number_is_the_one_of_outside(self):
+        self.assertEqual([kinds.law_kmh(vehicle, way, 3) for vehicle in ("car", "motorbike") for way in (0, 1, 2, 3)], [80, 80, 90, 90, 60, 60, 70, 70])
+        self.assertEqual([kinds.law_kmh(vehicle, way, 0) for vehicle in ("car", "motorbike") for way in (0, 1, 2, 3)], [50, 50, 60, 60] * 2)
 
     def test_the_middle_of_a_small_town_is_never_outside(self):
         # The map knows hardly a house there, but it knows the town.
-        area = Map()
-        area.country.places.append(at(6000, 200) + (base.PLACES["town"], "Kiến Đức"))
-        area.country.places.append(at(12000, 200) + (base.PLACES["hamlet"], "Xóm Bến"))
-        road = area.road(line(0, 16000), cls=TRUNK, name="Quốc lộ 14")
-        area.work()
-        pieces = kinds.pieces_of(road)
-        self.assertEqual([piece[3] for piece in pieces], [2, 0, 2])
-        self.assertLess(abs(pieces[1][0] - 4800), 200)
-        self.assertLess(abs(pieces[1][1] - 7200), 200)
+        for cls, expected in ((TRUNK, 2), (TERTIARY, 3)):
+            area = Map()
+            area.country.places.append(at(6000, FAR + 200) + (base.PLACES["town"], "Kiến Đức"))
+            area.country.places.append(at(12000, FAR + 200) + (base.PLACES["hamlet"], "Xóm Bến"))
+            road = area.road(line(0, 16000, north=FAR), cls=cls, name="Quốc lộ 14")
+            area.work()
+            pieces = kinds.pieces_of(road)
+            self.assertEqual([piece[3] for piece in pieces], [expected, 0, expected])
+            self.assertLess(abs(pieces[1][0] - 4800), 200)
+            self.assertLess(abs(pieces[1][1] - 7200), 200)
 
     def test_a_numbered_quarter_belongs_to_a_town(self):
         for name, expected in (("Tổ dân phố 4B", [2, 0, 2]), ("Khối 10", [2, 0, 2]), ("Thôn 13", [2])):
@@ -342,14 +469,18 @@ class Zones(unittest.TestCase):
             self.assertEqual([piece[3] for piece in kinds.pieces_of(road)], expected)
 
     def test_a_long_bridge_is_not_outside(self):
-        area = Map()
-        road = area.road(line(0, 5000), cls=TRUNK, name="Quốc lộ 10", oneway=1, lanes=3)
-        bridge = area.road(line(5000, 7000), cls=TRUNK, name="Cầu Tân Đệ", oneway=1, lanes=3, flags=base.F_BRIDGE)
-        area.work()
-        self.assertEqual((area.kinds_of(road), area.kinds_of(bridge)), ([(2, 2)], [(2, 0)]))
+        # On one for both directions the number of outside is the better guess, but it is never certain.
+        for lanes, expected in ((3, 0), (0, 3)):
+            area = Map()
+            more = dict(cls=TRUNK, oneway=1 if lanes else 0, lanes=lanes)
+            road = area.road(line(0, 5000, north=FAR), name="Quốc lộ 10", **more)
+            bridge = area.road(line(5000, 7000, north=FAR), name="Cầu Tân Đệ", flags=base.F_BRIDGE, **more)
+            area.work()
+            way = 2 if lanes else 0
+            self.assertEqual((area.kinds_of(road), area.kinds_of(bridge)), ([(way, 2)], [(way, expected)]))
 
-    def test_a_national_road_with_the_name_of_a_street_is_not_outside(self):
-        for name, expected in (("Đường Nguyễn Tất Thành", 0), ("Lê Lợi", 0), ("Đường 30 Tháng 4", 0), ("Quốc lộ 14", 2), ("", 2),
+    def test_a_national_road_with_the_name_of_a_street_is_not_outside_for_certain(self):
+        for name, expected in (("Đường Nguyễn Tất Thành", 3), ("Lê Lợi", 3), ("Đường 30 Tháng 4", 3), ("Quốc lộ 14", 2), ("", 2),
                                ("Đường tránh Buôn Hồ", 2), ("Đường Quản Lộ – Phụng Hiệp", 2), ("Đèo Phượng Hoàng", 2),
                                ("Đường tỉnh 830", 2), ("Đường Hồ Chí Minh", 2)):
             area = Map()
@@ -358,9 +489,10 @@ class Zones(unittest.TestCase):
             self.assertEqual((name, area.kinds_of(road)), (name, [(0, expected)]))
 
     def test_where_nobody_can_tell_the_zone_stays_open(self):
-        # A small road between rice fields: posted ones say 50 about as often as 80.
+        # A small road with houses along it: posted ones say 50 about as often as 60 and 80.
         area = Map()
-        road = area.road(line(0, 5000), cls=TERTIARY, name="Đường Liên Xã")
+        area.rows.append((at(-1000, FAR - 1000), at(6000, FAR + 1000)))
+        road = area.road(line(0, 5000, north=FAR), cls=TERTIARY, name="Đường Liên Xã")
         area.work()
         self.assertEqual(area.kinds_of(road), [(0, 0)])
 
@@ -416,6 +548,24 @@ class WhatIsInTheFile(unittest.TestCase):
             area.road(line(0, 3000), oneway=1, lanes=lanes, name="Võ Văn Kiệt")
             area.road(line(0, 3000, north=-25), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
             self.assertEqual(sorted(item[:3] for item in area.work()), expected)
+
+
+    def test_a_road_that_is_likely_outside_has_a_line(self):
+        area = Map()
+        area.road(line(0, 5000, north=FAR), cls=TERTIARY, name="Đường Liên Xã")
+        area.road(line(0, 5000, north=FAR - 25), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
+        self.assertEqual(sorted(item[:3] for item in area.work()), [(TERTIARY, 0, 3), (RESIDENTIAL, 0, 1)])
+
+
+class Reading(unittest.TestCase):
+
+    def test_the_houses_belong_to_the_road_in_front_of_them(self):
+        shape, dot = pack.polyline_encode([at(0, 0), at(100, 0)]), pack.polyline_encode([at(0, 0)])
+        country = kinds.read_base(["B 1 1 0 0 0 0 0 %s\tMột\t\t%s\n" % (shape, LAND), "U abcd\n", "K 2 1\t\n",
+                                   "B 2 1 0 0 0 0 0 %s\tHai\t\t%s\n" % (dot, LAND), "U efgh\n",
+                                   "B 3 1 0 0 0 0 0 %s\tBa\t\t%s\n" % (shape, LAND), "N %d %d 2\tCủ Chi\n" % at(0, 0)])
+        self.assertEqual([(road.name, road.roofs) for road in country.roads], [("Một", "abcd"), ("Ba", "")])
+        self.assertEqual(len(country.places), 1)
 
 
 class BuiltUpLand(unittest.TestCase):
@@ -520,7 +670,7 @@ class TheFile(unittest.TestCase):
             self.assertEqual((int(south), int(north)), (min(p[0] for p in points), max(p[0] for p in points)))
             self.assertEqual((int(west), int(east)), (min(p[1] for p in points), max(p[1] for p in points)))
             self.assertIn(int(way), (0, 1, 2, 3, 10, 11, 12, 13))
-            self.assertIn(int(zone), (0, 1, 2))
+            self.assertIn(int(zone), (0, 1, 2, 3))
             order.append((int(cls), points[0]))
         self.assertEqual(order, sorted(order))
 

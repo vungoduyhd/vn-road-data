@@ -5,8 +5,9 @@ road_kinds.py never looks at a posted number when it works a kind out. So the
 roads that have one show how good the kinds are: this compares, kilometre by
 kilometre, the number by the law with the number on the map.
 
-The weights behind "built up or not" were fitted on one half of the country (the
-tiles of learned_here). The numbers for the other half are the honest ones.
+The weights behind "built up or not" were fitted on the posted roads of the whole
+country. Fifteen numbers do not learn 15,000 km by heart: fitted without a tile
+of 0.2 degrees they say the same about it, see OUTSIDE_FROM in road_kinds.py.
 """
 
 import math
@@ -20,12 +21,11 @@ TOWNS = (("Sài Gòn", 10.7760, 106.6800, 14.0), ("Hà Nội", 21.0200, 105.8300
          ("Vinh", 18.6800, 105.6800, 6.0))
 CLASS_NAMES = {1: "trunk", 2: "primary", 3: "secondary", 4: "tertiary", 5: "unclassified", 6: "residential", 8: "trunk_link",
                9: "primary_link", 10: "secondary_link", 11: "tertiary_link", 12: "living_street"}
-ZONES = ("zone open, lower number", "zone built up", "zone outside")
-TILE = 20000                     # 0.2 degrees, 22 km: no road of the one half stands beside one of the other
+ZONES = ("zone built up, likely", "zone built up", "zone outside", "zone outside, likely")
 
 
-def learned_here(lat, lon):
-    return (int(lat) // TILE + int(lon) // TILE) % 2 == 0
+def around_the_city(lat, lon):
+    return kinds.CITY[0] <= lat <= kinds.CITY[2] and kinds.CITY[1] <= lon <= kinds.CITY[3]
 
 
 def town_of(lat, lon):
@@ -63,7 +63,7 @@ class Tally(object):
 
 def groups_of(road, lat, lon):
     yield "all"
-    yield "half learned from" if learned_here(lat, lon) else "half not learned from"
+    yield "around Ho Chi Minh City" if around_the_city(lat, lon) else "elsewhere"
     yield "class " + CLASS_NAMES[road.cls]
     yield "one way line" if road.oneway else "two way line"
     town = town_of(lat, lon)
@@ -108,24 +108,24 @@ def checks(roads):
         if not road.speed or road.flags & base.F_EXPRESSWAY or road.cls not in (1, 2, 3, 4, 5, 6):
             continue
         lat, lon = road.place(road.length / 2.0)
-        half = "learned from" if learned_here(lat, lon) else "not learned from"
+        half = "around Ho Chi Minh City" if around_the_city(lat, lon) else "elsewhere"
         for start, end, way, where in kinds.pieces_of(road):
             divided = kinds.divided(way)
             size = (end - start) / 1000.0
             truth = {(0, 50): "built up", (0, 80): "outside", (1, 60): "built up", (1, 90): "outside",
                      (1, 80): "outside"}.get((divided, road.speed))
             if truth:
-                key = (half, truth, ("open", "built up", "outside")[where])
+                key = (half, truth, ZONES[where][5:])
                 zone[key] = zone.get(key, 0.0) + size
-            if road.speed in (50, 60) and where == 1:
+            if road.speed in (50, 60) and where == kinds.BUILT_UP:
                 key = (road.speed, "median or two lanes" if divided else "neither")
                 median[key] = median.get(key, 0.0) + size
     lines = ["Zone by itself (posted 50 without a median or 60 with one: built up; 80 without, 80 or 90 with one: outside), km"]
-    for half in ("learned from", "not learned from"):
+    for half in ("around Ho Chi Minh City", "elsewhere"):
         for truth in ("built up", "outside"):
-            row = [zone.get((half, truth, name), 0.0) for name in ("built up", "open", "outside")]
+            row = [zone.get((half, truth, ZONES[number][5:]), 0.0) for number in (1, 0, 3, 2)]
             total = sum(row) or 1.0
-            lines.append("    half %-17s posted says %-9s tool says built up %5.1f %%, open %5.1f %%, outside %5.1f %%  (%.0f km)" % (
+            lines.append("    %-24s posted says %-9s tool says built up %5.1f %%, likely %5.1f %%, outside likely %5.1f %%, outside %5.1f %%  (%.0f km)" % (
                 (half, truth + ":") + tuple(100.0 * v / total for v in row) + (total,)))
     lines.append("Median by itself (posted 50 or 60 where the tool is sure of built up), km")
     for speed in (50, 60):

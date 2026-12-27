@@ -28,7 +28,8 @@ class RoofTests(unittest.TestCase):
         before = sys.modules.get("roofs")
         sys.modules["roofs"] = made_up
         try:
-            with tempfile.TemporaryDirectory() as folder:
+            # The grid stays open, and Windows does not delete a file that is open.
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
                 path = os.path.join(folder, "roofs.npy")
                 numpy.save(path, grid)
                 return base.Roofs(path)
