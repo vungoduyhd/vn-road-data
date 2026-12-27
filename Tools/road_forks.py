@@ -48,6 +48,7 @@ M = math.radians(1e-5) * pack.EARTH_RADIUS_M      # metres per 1e-5 degrees of l
 
 OVERPASS, WATER, TUNNEL, ELEVATED = 0, 1, 2, 3
 NO_MOTORBIKES_UP, NO_MOTORBIKES_BELOW, NAME_OF_STREET, SIDE_STREET = 1, 2, 4, 8
+ONE_LINE = 16                    # the maker of the routes draws one line for both ways. Set by hand, not by this program
 
 REACH_M = 550.0                  # so far before the bridge the two ways may part: the ramps of the long tunnels need it
 LINE_M = 500.0                   # length of the two lines in the file

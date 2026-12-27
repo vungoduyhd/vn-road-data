@@ -361,6 +361,34 @@ class Sides(unittest.TestCase):
         self.assertEqual(self.answer(between, [(7, 300.0, "Gầm Cầu")]), [side.STAYS])
         self.assertEqual(self.answer(between, [(-7, 300.0, "Cầu Vượt Ngã Tư")]), [side.UP])
 
+    def test_the_name_of_another_road_does_not_say_up(self):
+        between = [(-300, 0), (0, 0), (30, -5), (370, -5), (400, 0)]
+        said = lambda street, kind, name: self.answer(between, [(2, 300.0, street)], (kind,) + self.item[1:5] + (name,) + self.item[6:])
+        self.assertEqual(said("Hàm Nghi", forks.WATER, ""), [side.NOT_SURE])
+        self.assertEqual(said("Cầu Giấy", forks.OVERPASS, "Cầu vượt Nút giao Cầu Giấy"), [side.NOT_SURE])
+        self.assertEqual(said("Cầu Số 1", forks.WATER, "Cầu Số 10"), [side.NOT_SURE])
+        self.assertEqual(said("Cầu Sài Gòn", forks.WATER, "Cầu Sài Gòn 2"), [side.UP])
+        # A street beside a larger road goes below its overpass. Over the water it may have a bridge of its own.
+        self.assertEqual(said("Song Hành Xa Lộ", forks.OVERPASS, "Cầu vượt Ngã Tư"), [side.STAYS])
+        self.assertEqual(said("Song Hành Xa Lộ", forks.WATER, "Cầu Kênh"), [side.NOT_SURE])
+
+    def test_where_one_line_stands_for_both_ways_only_the_water_tells(self):
+        marked = self.item[:4] + (forks.ONE_LINE,) + self.item[5:]
+        self.assertEqual(self.answer([(-300, 0), (700, 0)], item=marked), [side.NOT_SURE])
+        self.assertEqual(self.answer([(-300, 0), (0, 0), (30, -10), (370, -10), (400, 0), (700, 0)], item=marked), [side.NOT_SURE])
+        self.assertEqual(self.answer([(-300, 0), (700, 0)], [(7, 300.0, "Gầm Cầu")], marked), [side.STAYS])
+        ground = [(0, 0), (25, -8), (30, -200)]
+        canal = (forks.WATER, at(0, 0), 90, 30, forks.ONE_LINE, "Cầu Kênh", [at(0, 0), at(500, 0)], [at(*point) for point in ground], 60)
+        self.assertEqual(self.answer([(-300, 0), (500, 0)], item=canal), [side.UP])
+        self.assertEqual(self.answer([(-300, 0)] + ground, item=canal), [side.NOT_SURE])
+
+    def test_a_later_round_is_looked_at_anew(self):
+        """Up on the first round and below on the second one: the lane beside the bridge is passed after all."""
+        below = (forks.OVERPASS, at(150, -10), 90, 40, 0, "Cầu vượt Khác", [at(150, -10), at(700, -60)], [at(150, -10), at(700, -14)], 100)
+        round_trip = [(-300, 0), (700, 0), (700, 2000), (-2000, 2000), (-2000, 0), (0, 0), (30, -10), (150, -10), (700, -14)]
+        found = side.answers_for(side.Line([at(*point) for point in round_trip]), side.Index([self.item, below]))
+        self.assertEqual([answer for _, _, answer, _ in found], [side.UP, side.STAYS, side.STAYS])
+
     def test_keep_right_against_the_lines_means_silence(self):
         self.assertEqual(self.answer([(-300, 0), (700, 0)], [(7, 300.0, "")]), [side.NOT_SURE])
         self.assertEqual(self.answer([(-300, 0), (700, 0)], [(-7, 300.0, "")]), [side.UP])

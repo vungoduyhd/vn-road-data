@@ -29,6 +29,7 @@ UP, STAYS, NOT_SURE = "up", "stays", "not sure"
 
 AT_FORK_M = 12.0                 # so near the route passes the place where the two ways part: farther off it is on the road beside
 SAME_WAY = 45.0                  # degrees between the route and the direction of travel there
+ONE_PASS_M = 200.0               # two passes closer than this are one
 STEP_M = 10.0                    # the route is looked at that often
 APART_MIN_M = 4.0                # two lines closer than that cannot be told apart
 APART_MAX_M = 30.0               # from there on the second way is no longer beside the ramp
@@ -98,7 +99,7 @@ def passes(route, fork):
         dx, dy = (b[1] - a[1]) * lon_m, (b[0] - a[0]) * forks.M
         share = ((fork.point[1] - a[1]) * lon_m * dx + (fork.point[0] - a[0]) * forks.M * dy) / (size * size)
         metre = route.at[index] + min(1.0, max(0.0, share)) * size
-        if found and metre - found[-1][0] < 200.0:
+        if found and metre - found[-1][0] < ONE_PASS_M:
             if distance < found[-1][1]:
                 found[-1] = (metre, distance)
         else:
@@ -163,6 +164,10 @@ def side_of(route, start, fork):
     if len(samples) < SAMPLES_MIN:
         return NOT_SURE, "the route ends"
 
+    # Where the routes come with one line for both ways it says nothing by where it lies, only by where it goes on.
+    if fork.flags & forks.ONE_LINE:
+        return (UP, "it goes over the water") if over_the_water(samples, fork, bridge_end) else (NOT_SURE, "one line stands for both")
+
     # Has it left the way up while that one was on the ramp, on the bridge or in the tunnel? Nobody turns off up there.
     for index in range(len(samples) - 1):
         metre, up, stay, _ = samples[index]
@@ -199,16 +204,21 @@ def side_of(route, start, fork):
         if share < 0.0:
             return NOT_SURE, "it lies between the two"
 
-    # Only the bridge goes on over the water. Under an overpass the street does too, so this says nothing there, nor at a
-    # bridge without a name: it may cross a railway.
-    if fork.kind == forks.WATER and fork.name and not fork.flags & forks.NAME_OF_STREET:
-        over = [item for item in samples if fork.meters < item[0]]
-        gone = [item for item in over if item[2] > APART_MAX_M]
-        if over and all(item[1] <= ON_IT_M for item in over) and len(gone) >= 2 and samples[-1][0] >= bridge_end - 10.0:
-            return UP, "it goes over the water"
-        if fork.length > 200.0 and len(gone) >= 5 and all(item[1] <= ON_IT_M for item in over):
-            return UP, "it goes over the water"
+    if over_the_water(samples, fork, bridge_end):
+        return UP, "it goes over the water"
     return NOT_SURE, "the two lie too close together"
+
+
+def over_the_water(samples, fork, bridge_end):
+    """Only the bridge goes on over the water. Under an overpass the street does too, so this says nothing there, nor at a
+    bridge without a name: it may cross a railway."""
+    if fork.kind != forks.WATER or not fork.name or fork.flags & forks.NAME_OF_STREET:
+        return False
+    over = [item for item in samples if fork.meters < item[0]]
+    gone = [item for item in over if item[2] > APART_MAX_M]
+    if not over or any(item[1] > ON_IT_M for item in over):
+        return False
+    return len(gone) >= 2 and samples[-1][0] >= bridge_end - 10.0 or fork.length > 200.0 and len(gone) >= 5
 
 
 def plain(text):
@@ -217,11 +227,12 @@ def plain(text):
     return " ".join("".join(ch for ch in text if not unicodedata.combining(ch)).lower().split())
 
 
-BELOW = ("gam cau", "duoi cau", "chui cau", "duong gom", "song hanh", "duong dan sinh")
+BELOW = ("gam cau", "duoi cau", "chui cau")
+BESIDE = ("duong gom", "song hanh", "duong dan sinh")   # over the water such a street may have a bridge of its own
 
 
 def words_of(route, start, fork, instructions):
-    """What the names of the streets in the instructions say: up, stays or not sure. instructions: [(sign, metre, name)]
+    """(answer, certain) of the names of the streets in the instructions: [(sign, metre, name)]. Only a certain one speaks alone.
 
     An instruction counts when it stands near the fork, or when the road it leads to is still the one in the middle of
     the bridge.
@@ -234,10 +245,16 @@ def words_of(route, start, fork, instructions):
             continue
         street = plain(street)
         if street.startswith(BELOW):
-            return STAYS
-        if street.startswith(("cau ", "ham ")) and (street in name or name in street) and not fork.flags & forks.NAME_OF_STREET:
-            return UP
-    return NOT_SURE
+            return STAYS, True
+        if street.startswith(BESIDE):
+            return STAYS, fork.kind != forks.WATER
+        if not street.startswith(("cau ", "ham ")) or fork.flags & forks.NAME_OF_STREET:
+            continue
+        if name and ((name + " ").startswith(street + " ") or (street + " ").startswith(name + " ")):
+            return UP, True
+        if street in name or name in street:
+            return UP, False
+    return NOT_SURE, False
 
 
 def keep_of(route, start, fork, instructions):
@@ -350,9 +367,9 @@ def turns_early(start, fork, instructions):
 def answer_of(route, start, fork, instructions):
     """(answer, reason) of the lines and of the words of the instructions together."""
     answer, reason = side_of(route, start, fork)
-    named = words_of(route, start, fork, instructions)
+    named, certain = words_of(route, start, fork, instructions)
     if answer == NOT_SURE:
-        return (named, "its street bears the name") if named != NOT_SURE else (answer, reason)
+        return (named, "its street bears the name") if certain else (answer, reason)
     if named not in (NOT_SURE, answer) or keep_of(route, start, fork, instructions) not in (NOT_SURE, answer):
         return NOT_SURE, "the lines and the instructions differ"
     if answer == UP and route.length - start < fork.meters + min(fork.length, ON_BRIDGE_M):
@@ -374,16 +391,18 @@ def answers_for(line, index, instructions=()):
 def on_the_way_taken(answers):
     """The answers without the forks of the lane beside the bridge, for a rider who is up on it, and the other way round.
 
-    The lane parts again, a few metres beside the route, and that place looks as if the route came through it.
+    The lane parts again, a few metres beside the route, and that place looks as if the route came through it. That ends with
+    the other way: on a later round the rider may well be down there.
     """
     found = []
     for item in answers:
         point = item[1].point
-        for _, fork, answer, _ in found:
+        for begin, fork, answer, _ in found:
             if answer == NOT_SURE:
                 continue
             taken, other = (fork.up, fork.stay) if answer == UP else (fork.stay, fork.up)
-            if other.distance(point) <= ON_OUR_LINE_M and taken.distance(point) >= BESIDE_OUR_LINE_M:
+            if (item[0] - begin <= other.length + ONE_PASS_M
+                    and other.distance(point) <= ON_OUR_LINE_M and taken.distance(point) >= BESIDE_OUR_LINE_M):
                 break
         else:
             found.append(item)
