@@ -1,0 +1,487 @@
+"""The signs that riders write down: from the server's list to the S lines.
+
+All signs here are made up, at places that everybody knows: the market of Ben
+Thanh in Ho Chi Minh City and the lake of Hoan Kiem in Ha Noi.
+"""
+
+import datetime
+import math
+import os
+import random
+import time
+import unittest
+
+from pack_support import OsmXml, PackTestCase, builder, stamp
+
+import pack_changes
+import rider_signs
+
+TODAY = time.strftime("%Y-%m-%d")
+STAMP = stamp()
+BEN_THANH = 1077250, 10669800
+HOAN_KIEM = 2102850, 10585420
+NORTH = 1.0 / 111195.08
+CREDIT = ("M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
+          "NaviTap ghi l\u1ea1i.")
+SORRY = b"<!DOCTYPE html>\n<title>Error 1101</title>\n<p>Worker threw</p>\n"
+
+
+def days_ago(days):
+    return str(datetime.date.fromisoformat(TODAY) - datetime.timedelta(days))
+
+
+def line(place=BEN_THANH, **fields):
+    """A line of the list: 50 for motorbikes, on the way to the east."""
+    values = dict(kind="limit", kmh=50, lat5=place[0], lon5=place[1],
+                  heading=90, vehicle="motorbike", reports=1, first=TODAY,
+                  last=TODAY, road="L\u00ea L\u1ee3i")
+    assert set(fields) <= set(values), fields
+    values.update(fields)
+    return "\t".join(str(value) for value in values.values())
+
+
+def listing(*lines, head="# NaviTap signs 1"):
+    return "".join(text + "\n" for text in (head,) + lines).encode("utf-8")
+
+
+def spot(north, east, place=BEN_THANH):
+    """A position so many metres from this place."""
+    lat, lon = place[0] / 1e5, place[1] / 1e5
+    return (lat + north * NORTH,
+            lon + east * NORTH / math.cos(math.radians(lat)))
+
+
+# --------------------------------------------------------------------------
+
+class ListTests(unittest.TestCase):
+
+    def read(self, *lines):
+        return rider_signs.read_list(listing(*lines), TODAY)
+
+    def test_what_a_line_says(self):
+        signs, left_out = self.read(
+            line(HOAN_KIEM, kind="townEnd", kmh=0, vehicle="car", heading=0,
+                 reports=12, first=days_ago(900), road=""),
+            line(kind="town", kmh=0, heading=359),
+            line(kmh=120), line(kmh=20))
+        self.assertEqual(signs, [
+            (0, 20, 1077250, 10669800, 90, 1, 1),
+            (0, 120, 1077250, 10669800, 90, 1, 1),
+            (1, 0, 1077250, 10669800, 359, 1, 1),
+            (2, 0, 2102850, 10585420, 0, 2, 12)])
+        self.assertEqual(left_out, {})
+
+    def test_a_wrong_line_is_left_out_and_the_others_count(self):
+        """Strangers write them. The reason is for the log that everybody can
+        read, so it never says what was in the line."""
+        good = line(HOAN_KIEM)
+        for reason, wrong in (
+                ("another number of fields than ten", "limit"),
+                ("another number of fields than ten", line() + "\t"),
+                ("another number of fields than ten", line(road="a\tb")),
+                ("a kind or a vehicle that is not known", line(kind="Limit")),
+                ("a kind or a vehicle that is not known", line(kind="")),
+                ("a kind or a vehicle that is not known", line(vehicle="bus")),
+                ("a number that is none", line(kmh="")),
+                ("a number that is none", line(kmh="5O")),
+                ("a number that is none", line(kmh="050")),
+                ("a number that is none", line(kmh="50.0")),
+                ("a number that is none", line(kmh="+50")),
+                ("a number that is none", line(kmh="\u0665\u0660")),
+                ("a number that is none", line(kmh=" 50")),
+                ("a number that is none", line(kmh="-50")),
+                ("a number that is none", line(lat5="10.7725")),
+                ("a number that is none", line(lon5="nan")),
+                ("a number that is none", line(heading="-1")),
+                ("a number that is none", line(reports="1e3")),
+                ("a number that is none", line(reports="9" * 5000)),
+                ("a limit that no sign has", line(kmh=0)),
+                ("a limit that no sign has", line(kmh=10)),
+                ("a limit that no sign has", line(kmh=55)),
+                ("a limit that no sign has", line(kmh=130)),
+                ("a limit that no sign has", line(kind="town")),
+                ("a limit that no sign has", line(kind="townEnd", kmh=60)),
+                ("outside of Vietnam", line((829999, 10669800))),
+                ("outside of Vietnam", line((2350001, 10669800))),
+                ("outside of Vietnam", line((1077250, 10209999))),
+                ("outside of Vietnam", line((1077250, 10960001))),
+                ("outside of Vietnam", line((10669800, 1077250))),
+                ("a direction that is none", line(heading=360)),
+                ("a number of reports that cannot be", line(reports=0)),
+                ("a number of reports that cannot be", line(reports=1000000)),
+                ("a day that is none", line(first="")),
+                ("a day that is none", line(first="2026-02-30")),
+                ("a day that is none", line(last="27/12/2026")),
+                ("a day that is none", line(last="20261227")),
+                ("days that cannot be", line(first=TODAY, last=days_ago(1))),
+                ("days that cannot be", line(last=days_ago(-2))),
+                ("too long ago", line(first=days_ago(1200),
+                                      last=days_ago(1200))),
+                ("a name that is none", line(road="a" * 81)),
+                ("a name that is none", line(road="a\rH signs 0")),
+                ("a name that is none", line(road="a\x00")),
+                ("the same sign once more", good)):
+            with self.subTest(wrong=wrong[:80]):
+                signs, left_out = self.read(good, wrong)
+                self.assertEqual(len(signs), 1)
+                self.assertEqual(signs[0][2:4], HOAN_KIEM)
+                self.assertEqual(left_out, {reason: 1})
+        blob = listing(good) + line().encode("utf-8")[:-2] + b"\xff\n"
+        signs, left_out = rider_signs.read_list(blob, TODAY)
+        self.assertEqual((len(signs), left_out),
+                         (1, {"letters that are none": 1}))
+
+    def test_what_just_counts(self):
+        """In Vietnam it is tomorrow already when the job still has today."""
+        for right in (line(last=days_ago(-1)), line(road="\u1ec7" * 80),
+                      line(first=days_ago(1100), last=days_ago(1100)),
+                      line((830000, 10210000)), line((2350000, 10960000))):
+            self.assertEqual(self.read(right)[1], {}, right)
+
+    def test_what_is_no_list(self):
+        for blob in (b"", b"\n", SORRY, b'{"error": "closed"}',
+                     line().encode("utf-8") + b"\n",
+                     listing(line(), head="# NaviTap signs 2"),
+                     listing(line(), head="\ufeff# NaviTap signs 1"),
+                     listing(line(), head="# NaviTap signs 10")):
+            with self.assertRaisesRegex(rider_signs.NotAList, "not begin"):
+                rider_signs.read_list(blob, TODAY)
+        # The server speaks another language, so the signs must not vanish.
+        with self.assertRaisesRegex(rider_signs.NotAList, "none of its 2"):
+            self.read("limit 50", "town 0")
+
+    def test_a_list_without_signs(self):
+        for blob in (listing(), listing().rstrip(), listing("# nobody yet")):
+            self.assertEqual(rider_signs.read_list(blob, TODAY), ([], {}))
+
+    def test_no_more_than_20000_lines(self):
+        lines = [line((1000000 + number, 10669800))
+                 for number in range(20001)]
+        self.assertEqual(len(self.read(*lines[1:])[0]), 20000)
+        with self.assertRaisesRegex(rider_signs.NotAList, "20001 lines"):
+            self.read(*lines)
+
+
+# --------------------------------------------------------------------------
+
+def is_inside(rings, lon, lat):
+    """As osmium counts: every border that is crossed on the way out."""
+    inside = False
+    for ring in rings:
+        for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+            if (y1 > lat) != (y2 > lat) and lon < (
+                    x1 + (lat - y1) / (y2 - y1) * (x2 - x1)):
+                inside = not inside
+    return inside
+
+
+def rings_of(text):
+    """The rings of a .poly file. There is none with a hole in it."""
+    name, *lines = text.rstrip("\n").split("\n")
+    assert name and lines.pop() == "END", text
+    rings = []
+    while lines:
+        assert lines.pop(0).strip(), "the name of a ring"
+        end = lines.index("END")
+        rings.append([tuple(float(value) for value in corner.split())
+                      for corner in lines[:end]])
+        assert rings[-1][0] == rings[-1][-1] and end >= 4, "not closed"
+        del lines[:end + 1]
+    assert rings, "osmium would not take that"
+    return rings
+
+
+class BesideTests(unittest.TestCase):
+    """The road runs past the market from the west to the east."""
+
+    def counts(self, sign, line=((0, -300), (0, 300)), **tags):
+        """Whether a sign (metres north, metres east, heading) counts."""
+        north, east, heading = sign
+        lat, lon = spot(north, east)
+        entry = (0, 50, round(lat * 1e5), round(lon * 1e5), heading, 1, 1)
+        road = (dict({"highway": "residential"}, **tags),
+                [where and spot(*where) for where in line])
+        return rider_signs.beside_a_road([entry], [road]) == [entry]
+
+    def test_how_far_beside_the_road(self):
+        for north, east, expected in ((0, 0, True), (23, 0, True),
+                                      (-23, 200, True), (27, 0, False),
+                                      (-27, -200, False), (0, 323, True),
+                                      (0, 327, False), (0, -327, False)):
+            self.assertEqual(self.counts((north, east, 90)), expected,
+                             (north, east))
+
+    def test_the_direction_of_the_road(self):
+        for heading, expected in ((90, True), (51, True), (129, True),
+                                  (49, False), (131, False), (0, False),
+                                  (180, False), (270, True), (231, True),
+                                  (309, True), (229, False), (311, False)):
+            self.assertEqual(self.counts((5, 0, heading)), expected, heading)
+
+    def test_a_road_with_one_direction(self):
+        for tags, east, west in (
+                ({"oneway": "yes"}, True, False),
+                ({"oneway": "-1"}, False, True),
+                ({"junction": "roundabout"}, True, False),
+                ({"oneway": "yes", "oneway:motorcycle": "no"}, True, True)):
+            self.assertEqual((self.counts((5, 0, 90), **tags),
+                              self.counts((5, 0, 270), **tags)),
+                             (east, west), tags)
+
+    def test_what_is_a_road(self):
+        for highway, expected in (
+                ("motorway", True), ("service", True), ("path", True),
+                ("footway", False), ("steps", False), ("proposed", False),
+                ("construction", False)):
+            self.assertEqual(self.counts((5, 0, 90), highway=highway),
+                             expected, highway)
+        self.assertFalse(rider_signs.beside_a_road(
+            [(0, 50) + BEN_THANH + (90, 1, 1)],
+            [({"railway": "rail"}, [spot(0, -300), spot(0, 300)])]))
+
+    def test_a_place_of_the_road_that_is_not_known(self):
+        self.assertTrue(self.counts((5, 0, 90), (None, (0, -9), (0, 9))))
+        self.assertFalse(self.counts((5, 0, 90), ((0, -9), None, (0, 9))))
+        self.assertFalse(self.counts((5, 0, 90), ((0, 0), (0, 0))))
+
+    def test_a_bend_counts_with_the_direction_that_it_has_there(self):
+        bend = ((0, -300), (0, 0), (300, 0))
+        for sign, expected in (((0, -100, 90), True), ((100, 0, 0), True),
+                               ((0, -100, 0), False), ((100, 0, 90), False)):
+            self.assertEqual(self.counts(sign, bend), expected, sign)
+
+    def test_the_pieces_of_the_map_around_the_signs(self):
+        """Nothing within 400 m of a sign is missing, and what is far from all
+        of them is not there. Two signs close to each other share their pieces:
+        what lay in two rings would be outside."""
+        chance = random.Random(1)
+        for place in (BEN_THANH, HOAN_KIEM, (1099999, 10650000)):
+            places = [place, (place[0] + 210, place[1] - 330),
+                      (place[0] + 777, place[1]),
+                      (place[0], place[1] + 6000)]
+            text = rider_signs.surroundings(
+                [(0, 50) + where + (90, 1, 1) for where in places])
+            rings = rings_of(text)
+            for _ in range(500):
+                lat, lon = spot(chance.uniform(-399, 399),
+                                chance.uniform(-399, 399),
+                                chance.choice(places))
+                self.assertTrue(is_inside(rings, lon, lat), (lat, lon))
+            for east in (-3000, 3000):
+                lat, lon = spot(0, east, place)
+                self.assertFalse(is_inside(rings, lon, lat))
+
+
+# --------------------------------------------------------------------------
+
+def small_map(limit="60"):
+    """A road with a limit past the market, and a light on it."""
+    osm = OsmXml()
+    osm.road(1, [spot(0, -300), spot(0, 300)],
+             dict({"highway": "primary"}, **(
+                 {"maxspeed": limit} if limit else {})))
+    osm.road(2, [spot(0, 900), spot(0, 950)],
+             {"highway": "primary", "maxspeed": "50"})
+    osm.node(50, *spot(0, 900), {"highway": "traffic_signals"})
+    return osm
+
+
+def old_reader(pack):
+    """(points, roads, turns) as the apps read them that came before these
+    signs, see DataPack.swift: what they do not know they skip, and a pack with
+    another number of lines than its header says is not complete."""
+    lines = pack.decode("utf-8").split("\n")
+    assert lines[0] == "WNPACK 1" and lines[-1] == "", "it was cut off"
+    count = {"P": 0, "W": 0, "T": 0}
+    said = {}
+    for text in lines[1:-1]:
+        letter, _, rest = text.partition(" ")
+        if letter == "H":
+            key, _, value = rest.partition(" ")
+            said[key] = value
+        elif letter in count:
+            count[letter] += 1
+    assert [said[key] for key in ("points", "ways", "turns")] == [
+        str(number) for number in count.values()], said
+    return tuple(count.values())
+
+
+class PackTests(PackTestCase):
+
+    def build(self, osm, *arguments, **options):
+        """The list has the day of today, so the pack has it as well."""
+        return super().build(osm, "--date", TODAY, *arguments,
+                             timestamp=STAMP, **options)
+
+    def with_signs(self, *lines, osm=None, more=()):
+        return self.build(osm or small_map(), "--signs",
+                          self.write("signs.tsv", listing(*lines)), *more)
+
+    def test_the_lines_and_the_header(self):
+        self.build(small_map(), out="without.wnpack")
+        code, text = self.with_signs(
+            line(kind="town", kmh=0, heading=270, vehicle="car", reports=3,
+                 first=days_ago(40), last=days_ago(33)),
+            line(), line(kmh=40, heading=0), line(kmh="x"))
+        self.assertEqual(code, 0, text)
+        signs = ["S 0 50 1077250 10669800 90 1 1",
+                 "S 1 0 1077250 10669800 270 2 3"]
+        without = self.read("without.wnpack").decode("utf-8").split("\n")
+        credit = without[4]
+        self.assertEqual(
+            self.read("new.wnpack").decode("utf-8").split("\n"),
+            without[:4] + [credit + ". " + CREDIT] + without[5:9]
+            + ["H signs 2"] + without[9:-1] + signs + [""])
+        self.assertEqual(self.summary(text)["rider_signs"], {
+            "written": 2, "left_out": {"a number that is none": 1,
+                                       "beside no road that fits": 1}})
+        # The name of the road and the days stay out of it.
+        for word in ("L\u00ea L\u1ee3i", days_ago(40), days_ago(33)):
+            self.assertNotIn(word.encode("utf-8"), self.read("new.wnpack"))
+
+    def test_without_a_sign_the_pack_is_the_same_as_before(self):
+        self.assertEqual(self.build(small_map(), out="without.wnpack")[0], 0)
+        for lines in ((), (line(heading=0),), (line(HOAN_KIEM),)):
+            code, text = self.with_signs(*lines)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(self.read("new.wnpack"),
+                             self.read("without.wnpack"))
+        self.assertNotIn(b"NaviTap", self.read("new.wnpack"))
+        self.assertNotIn(b"signs", self.read("new.wnpack"))
+
+    def test_the_credit_goes_behind_the_one_of_the_cameras(self):
+        code, text = self.with_signs(line(), more=("--cameras", self.write(
+            "cameras.tsv", "\t".join(builder.CAMERA_COLUMNS)
+            + "\ntrafficCamera\t10.7725\t106.6980\t\t\ttest-1/1\tx\t2026\n")))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.lines("new.wnpack", "H attribution "), [
+            "H attribution " + builder.ATTRIBUTION + builder.CAMERA_CREDIT
+            + " " + CREDIT])
+
+    def test_a_road_without_a_limit_comes_from_the_second_file(self):
+        osm = small_map(limit=None)
+        osm.ways = osm.ways[1:]     # as osmium leaves it out of the first one
+        self.with_signs(line(), osm=osm)
+        self.assertEqual(self.lines("new.wnpack", "S "), [])
+        roads = self.write("beside.osm", small_map(limit=None))
+        code, text = self.with_signs(line(), osm=osm,
+                                     more=("--signs-roads", roads))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(len(self.lines("new.wnpack", "S ")), 1)
+        self.assertEqual(len(self.lines("new.wnpack", "W ")), 1)
+
+    def test_who_runs_it_by_hand_hears_of_a_wrong_file(self):
+        for blob in (SORRY, b""):
+            code, text = self.build(small_map(), "--signs",
+                                    self.write("signs.tsv", blob))
+            self.assertEqual(code, 2)
+            self.assertIn("NOT WRITTEN: cannot use the signs", text)
+        self.assertEqual(self.build(small_map(), "--signs",
+                                    self.path("no.tsv"))[0], 2)
+        self.assertFalse(os.path.exists(self.path("new.wnpack")))
+
+    def test_the_self_check(self):
+        self.with_signs(line(), line(kmh=60))
+        good = self.read("new.wnpack").decode("utf-8")
+        first, second = self.lines("new.wnpack", "S ")
+
+        def problems(*pairs):
+            text = good
+            for old, new in pairs:
+                self.assertIn(old, text)
+                text = text.replace(old, new, 1)
+            return " / ".join(builder.self_check(text.encode("utf-8"), 1, 2,
+                                                 0, 2))
+
+        self.assertEqual(problems(), "")
+        for message, *pairs in (
+                ("S lines: 2 in the file, 3 in the header",
+                 ("H signs 2", "H signs 3")),
+                ("1 in the header, 2 built", (second + "\n", ""),
+                 ("H signs 2", "H signs 1")),
+                ("S lines: 0 in the file, 0 in the header",
+                 (first + "\n" + second + "\n", ""),
+                 ("H signs 2", "H signs 0")),
+                ("do not parse", ("H signs 2", "H signs two")),
+                ("S lines: 2 in the file, 0 in the header",
+                 ("H signs 2\n", "")),
+                ("S lines are not sorted",
+                 (first + "\n" + second, second + "\n" + first)),
+                ("S lines are not sorted", (second, first)),
+                ("another line after an S line",
+                 (second, second + "\nP stopSign 1077250 10669800 0 -1")),
+                ("bad S line", (first, first + " 1")),
+                ("a limit that no sign has", ("S 0 50", "S 0 55")),
+                ("a limit that no sign has", ("S 0 50", "S 1 50")),
+                ("a kind or a vehicle", ("S 0 50", "S 3 0")),
+                ("a kind or a vehicle", (" 90 1 1", " 90 3 1")),
+                ("a direction", (" 90 1 1", " 360 1 1")),
+                ("reports", (" 90 1 1", " 90 1 0")),
+                ("bbox header", ("S 0 50 1077250", "S 0 50 1077000"))):
+            self.assertIn(message, problems(*pairs))
+
+    def test_the_box_of_the_pack_holds_them(self):
+        """The road that they stand beside may be one without a limit."""
+        far = OsmXml()
+        far.road(1, [spot(0, -300, HOAN_KIEM), spot(0, 300, HOAN_KIEM)],
+                 {"highway": "residential"})
+        code, text = self.with_signs(line(HOAN_KIEM), more=(
+            "--signs-roads", self.write("beside.osm", far)))
+        self.assertEqual(code, 0, text)
+        self.assertIn("21.02850", self.lines("new.wnpack", "H bbox")[0])
+
+    def test_a_pack_that_was_cut_off_among_them_is_seen(self):
+        self.with_signs(line(), line(kmh=60))
+        pack = self.read("new.wnpack")
+        builder.pack_counts(pack)
+        with self.assertRaisesRegex(ValueError, "1 signs, its header says 2"):
+            builder.pack_counts(pack[:pack.rindex(b"S ")])
+
+    def test_the_guard_lets_them_come_and_go(self):
+        lines = [line((1077250, 10669550 + number)) for number in range(300)]
+        self.with_signs(*lines)
+        many = builder.pack_counts(self.read("new.wnpack"))
+        self.build(small_map())
+        none = builder.pack_counts(self.read("new.wnpack"))
+        self.assertEqual(builder.shrink_problems(many, none), [])
+        self.assertEqual(builder.shrink_problems(none, many), [])
+
+    def test_the_apps_that_do_not_know_them_yet(self):
+        self.build(small_map(), out="without.wnpack")
+        self.with_signs(line(), line(kind="town", kmh=0))
+        self.assertEqual(len(self.lines("new.wnpack", "S ")), 2)
+        self.assertEqual(old_reader(self.read("new.wnpack")),
+                         old_reader(self.read("without.wnpack")))
+
+    def test_the_small_file_of_the_changes_has_them(self):
+        packs = []
+        for lines in ((), (line(),), (line(), line(kmh=60)), (line(kmh=60),)):
+            self.with_signs(*lines)
+            packs.append(self.read("new.wnpack"))
+        for base, pack in zip(packs, packs[1:]):
+            changes = pack_changes.make(base, pack, "vn-1.wnpack")
+            self.assertEqual(pack_changes.Changes(changes).apply(base), pack)
+            self.assertIn(b"\nS 0 " if pack.count(b"\nS ") >= base.count(
+                b"\nS ") else b" 1 0\n", changes)
+        self.assertLess(len(changes), 1000)
+
+    def test_5000_signs(self):
+        """They need a thirtieth of what the pack has anyway."""
+        osm = small_map()
+        lines = []
+        for number in range(50):
+            place = 1077250 + 100 * number, 10669800
+            osm.road(100 + number, [spot(0, -10, place), spot(0, 990, place)],
+                     {"highway": "residential"})
+            lines += [line((place[0], place[1] + 9 * step))
+                      for step in range(100)]
+        self.build(osm, out="without.wnpack")
+        code, text = self.with_signs(*lines, osm=osm)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(len(self.lines("new.wnpack", "S ")), 5000)
+        self.assertLess(len(self.read("new.wnpack"))
+                        - len(self.read("without.wnpack")), 165000)
+
+
+if __name__ == "__main__":
+    unittest.main()

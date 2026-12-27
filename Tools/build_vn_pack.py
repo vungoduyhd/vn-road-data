@@ -4,10 +4,10 @@
 The pack holds road alert points, posted speed limits and the signs that forbid
 a turn, for the whole of Vietnam. Everything is extracted from OpenStreetMap at
 build time, so the phone matches a route against this file offline. There are
-two exceptions, and each is a table in this project: the cameras that the police
+three exceptions. Two are tables in this project: the cameras that the police
 publish, see "The cameras of the police", and speed limits that the authorities
 publish, for roads where the map has none or an older one, see "The limits of the
-authorities".
+authorities". The third are signs that riders have written down (--signs).
 There are two sources for the rest:
 
   * A file (--osm-file): the country extract of Geofabrik, filtered with
@@ -27,6 +27,7 @@ Usage
                             [--cache DIR] [--offline] [--allow-partial]
     python build_vn_pack.py --osm-file PATH --osm-timestamp TIME
                             --out PATH [--date YYYY-MM-DD]
+                            [--signs LIST [--signs-roads PATH]]
                             [--only points|ways|all] [--compare-with OLDPACK]
                             [--cameras TABLE | --no-cameras]
                             [--limits TABLE | --no-limits]
@@ -61,6 +62,14 @@ Usage
                      2026-12-23T21:20:51Z. OSM XML has no place for it. The
                      build stops when it is missing, malformed, in the future
                      or more than 14 days old.
+    --signs LIST     The signs that riders of NaviTap have written down, see
+                     rider_signs.py. Without this option the pack has none.
+                     Wrong lines are left out, and so is a sign that stands
+                     beside no road.
+    --signs-roads PATH
+                     One more OSM XML file, for this last question alone: all
+                     roads around the signs. The --osm-file has only those with
+                     a limit when it was made with the filters below.
     --print-osmium-filters
                      Print the filter expressions for osmium, one per line,
                      and exit.
@@ -193,9 +202,10 @@ screen). The credit is owed even when the data only drives alerts and no map
 is drawn. The pack is a derived database: when it is made public it has to be
 offered under ODbL as well. The table of the police cameras belongs to it: the
 lists only name streets and kilometers, the positions were worked out with the
-streets of OpenStreetMap. The same goes for the table of the limits. Keep points
-from any other source in a separate file
-that does not reference OpenStreetMap objects.
+streets of OpenStreetMap. The same goes for the table of the limits. The signs of
+riders are their own work, and they are published under this licence as well: the
+app asks for a yes to that first. Keep points from any other source in a separate
+file that does not reference OpenStreetMap objects.
 
 Overpass etiquette (this script follows it; keep it that way)
 ------------------------------------------------------------
@@ -244,9 +254,11 @@ exactly one space:
     H points <number of P lines>
     H ways <number of W lines>
     H turns <number of T lines>
+    H signs <number of S lines>
     P <kind> <lat5> <lon5> <limit> <direction> [<heading> [<expressway>]]
     W <maxspeed> <maxspeedMotorcycle> <oneway> <lanes> <zone> <class> <minLat5> <minLon5> <maxLat5> <maxLon5> <polyline>
     T <kind> <lat5> <lon5> <heading> <turned> <metres> <who> <hours>
+    S <kind> <kmh> <lat5> <lon5> <heading> <vehicle> <reports>
 
 A trafficLight is the middle of a junction with lights. The app counts a light
 within 20 m of the ridden line, so a wide junction has more of them: every
@@ -291,6 +303,18 @@ pack when there are more. A line with another letter it leaves alone.
     is on the next day. Between two "+" the days may be the same or others, and
     the sign counts when any part says so.
 T lines are sorted by kind, lat5, lon5. turn_signs.py tells what is left out.
+
+An S line is a sign that riders of NaviTap have written down while they passed
+it. They have said yes to that, and nothing here leads back to one of them.
+  * kind is 0 for a limit, 1 where a built up area begins, 2 where it ends, kmh
+    the number on the sign, 0 for the last two.
+  * lat5, lon5 is the place of the sign, heading the direction of travel, 0..359,
+    in which it counts.
+  * vehicle is 1 when a rider has read it for a motorbike, 2 for a car.
+  * reports tells how often it was written down.
+S lines are sorted by their numbers, from the first one to the last. Without any
+of them the line "H signs" is not there either, and with them the attribution
+line names the riders, too. rider_signs.py tells what is left out.
 """
 
 import argparse
@@ -312,6 +336,7 @@ import zlib
 from xml.etree import ElementTree
 
 import published_limits
+import rider_signs
 import turn_signs
 
 # --------------------------------------------------------------------------
@@ -2717,10 +2742,14 @@ def read_check(data, way_report):
 # --------------------------------------------------------------------------
 
 def build_pack_bytes(points, ways, date, osm_timestamp, credit=ATTRIBUTION,
-                     turns=()):
+                     turns=(), signs=()):
     """Assemble the pack text. Returns (bytes, bbox as four e5 integers)."""
+    if signs:
+        credit += ("" if credit.endswith(".") else ".") + rider_signs.CREDIT
     lats = [p[1] for part in (points, turns) for p in part]
     lons = [p[2] for part in (points, turns) for p in part]
+    lats += [sign[2] for sign in signs]
+    lons += [sign[3] for sign in signs]
     for rec in ways:
         lats.extend((rec[0], rec[2]))
         lons.extend((rec[1], rec[3]))
@@ -2739,16 +2768,21 @@ def build_pack_bytes(points, ways, date, osm_timestamp, credit=ATTRIBUTION,
         "H ways %d" % len(ways),
         "H turns %d" % len(turns),
     ]
+    if signs:
+        lines.append("H signs %d" % len(signs))
     for point in points:
         lines.append("P " + " ".join(str(value) for value in point))
     for rec in ways:
         lines.append(rec[4])
     for turn in turns:
         lines.append("T " + " ".join(str(value) for value in turn))
+    for sign in signs:
+        lines.append("S " + " ".join(str(value) for value in sign))
     return ("\n".join(lines) + "\n").encode("utf-8"), bbox
 
 
-def self_check(blob, expect_points, expect_ways, expect_turns=0):
+def self_check(blob, expect_points, expect_ways, expect_turns=0,
+               expect_signs=0):
     """Parse the pack bytes again and verify every promise of the format.
 
     Returns a list of problems (empty when the pack is sound).
@@ -2774,12 +2808,15 @@ def self_check(blob, expect_points, expect_ways, expect_turns=0):
     if len(head) < 9 or any(not line.startswith(prefix)
                             for line, prefix in zip(head, expected_head)):
         return problems + ["header lines are not the expected ones"]
+    # This line is only there when there are such signs.
+    has_signs = len(lines) > 9 and lines[9].startswith("H signs ")
     try:
         box = [int(round(float(value) * 100000.0))
                for value in head[5].split(" ")[2:]]
         declared_points = int(head[6].split(" ")[2])
         declared_ways = int(head[7].split(" ")[2])
         declared_turns = int(head[8].split(" ")[2])
+        declared_signs = int(lines[9].split(" ")[2]) if has_signs else 0
     except (ValueError, IndexError):
         return problems + ["header numbers do not parse"]
     if len(box) != 4:
@@ -2788,19 +2825,23 @@ def self_check(blob, expect_points, expect_ways, expect_turns=0):
     count_points = 0
     count_ways = 0
     count_turns = 0
+    count_signs = 0
     previous_point = None
     previous_way = None
     previous_turn = None
+    previous_sign = None
     seen_way = False
     low_lat = low_lon = None
     high_lat = high_lon = None
-    for number, line in enumerate(lines[9:], 10):
+    for number, line in enumerate(lines[9 + has_signs:], 10 + has_signs):
         if line != line.strip() or "  " in line:
             problems.append("line %d has stray spaces" % number)
             continue
         fields = line.split(" ")
         try:
-            if previous_turn is not None and fields[0] != "T":
+            if previous_sign is not None and fields[0] != "S":
+                raise ValueError("another line after an S line")
+            if previous_turn is not None and fields[0] not in ("T", "S"):
                 raise ValueError("another line after a T line")
             if fields[0] == "P":
                 if seen_way:
@@ -2870,6 +2911,16 @@ def self_check(blob, expect_points, expect_ways, expect_turns=0):
                 previous_turn = key
                 count_turns += 1
                 extent = (lat5, lon5, lat5, lon5)
+            elif fields[0] == "S":
+                if len(fields) != 8:
+                    raise ValueError("bad S line")
+                sign = tuple(int(value) for value in fields[1:])
+                rider_signs.check_numbers(*sign)
+                if previous_sign is not None and sign <= previous_sign:
+                    raise ValueError("S lines are not sorted")
+                previous_sign = sign
+                count_signs += 1
+                extent = sign[2:4] * 2
             else:
                 raise ValueError("unknown line type")
         except ValueError as error:
@@ -2893,6 +2944,10 @@ def self_check(blob, expect_points, expect_ways, expect_turns=0):
     if count_turns != declared_turns or count_turns != expect_turns:
         problems.append("T lines: %d in the file, %d in the header, %d built"
                         % (count_turns, declared_turns, expect_turns))
+    if (count_signs != declared_signs or count_signs != expect_signs
+            or has_signs != bool(count_signs)):
+        problems.append("S lines: %d in the file, %d in the header, %d built"
+                        % (count_signs, declared_signs, expect_signs))
     if low_lat is not None:
         if box != [low_lat, low_lon, high_lat, high_lon]:
             problems.append("bbox header does not match the content")
@@ -2928,6 +2983,8 @@ def pack_counts(blob):
     "kinds": {}}, the last one for the points and the turns of each kind.
 
     A pack from the time before the turns has none, and its header names none.
+    The signs of riders are only compared with the header: they come and go, so
+    no guard counts on them.
     Raises ValueError when the bytes are not a complete pack of version 1.
     Line ends of Windows are accepted, a checkout may have changed them.
     """
@@ -2935,8 +2992,8 @@ def pack_counts(blob):
     if lines[0] != b"WNPACK 1":
         raise ValueError("it does not start with WNPACK 1")
     kinds = {}
-    points = ways = turns = 0
-    header = {b"turns": b"0"}
+    points = ways = turns = signs = 0
+    header = {b"turns": b"0", b"signs": b"0"}
     for line in lines[1:]:
         if line.startswith(b"W "):
             ways += 1
@@ -2944,11 +3001,13 @@ def pack_counts(blob):
             points += line[:1] == b"P"
             turns += line[:1] == b"T"
             bump(kinds, to_ascii(line.split(b" ")[1].decode("utf-8")))
+        elif line.startswith(b"S "):
+            signs += 1
         elif line.startswith(b"H "):
             _, key, value = line.split(b" ", 2)
             header[key] = value
     for key, count in ((b"points", points), (b"ways", ways),
-                       (b"turns", turns)):
+                       (b"turns", turns), (b"signs", signs)):
         if header.get(key) != b"%d" % count:
             raise ValueError("it holds %d %s, its header says %s" % (
                 count, key.decode("ascii"),
@@ -3026,6 +3085,11 @@ def parse_args(argv):
                         help="state of the data in the --osm-file, for "
                              "example 2026-12-23T21:20:51Z; at most 14 days "
                              "old")
+    parser.add_argument("--signs", default=None, metavar="LIST",
+                        help="list of the signs that riders of NaviTap have "
+                             "written down (default: none); needs --osm-file")
+    parser.add_argument("--signs-roads", default=None, metavar="PATH",
+                        help="OSM XML file with all roads around these signs")
     parser.add_argument("--print-osmium-filters", action="store_true",
                         help="print the filter expressions for 'osmium "
                              "tags-filter --expressions=FILE' and exit")
@@ -3076,6 +3140,10 @@ def parse_args(argv):
         parser.error("--date is not a real calendar date")
     if args.osm_timestamp is not None and args.osm_file is None:
         parser.error("--osm-timestamp belongs to --osm-file")
+    if args.signs is not None and args.osm_file is None:
+        parser.error("--signs needs --osm-file")
+    if args.signs_roads is not None and args.signs is None:
+        parser.error("--signs-roads belongs to --signs")
     if args.compare_with is not None and args.only != "all":
         parser.error("--compare-with needs a complete build, without --only")
     if args.out is None and not args.print_osmium_filters:
@@ -3149,7 +3217,20 @@ def collect_from_servers(client, do_points, do_ways, point_collector,
     return incomplete, check_data
 
 
-def publish_pack(args, points, ways, turns, osm_timestamp, old_pack, summary):
+def signs_of_riders(args, source):
+    """Return (list of S tuples, report dictionary), see rider_signs.py."""
+    sources = [source]
+    if args.signs_roads is not None:
+        sources.append(OsmFile(args.signs_roads, source.timestamp))
+        sources[1].read()
+    try:
+        return rider_signs.signs_for_pack(args.signs, sources, args.date)
+    except (OSError, rider_signs.NotAList) as error:
+        raise BuildError("cannot use the signs %s: %s" % (args.signs, error))
+
+
+def publish_pack(args, points, ways, turns, signs, osm_timestamp, old_pack,
+                 summary):
     """Build the pack, check it and write it. Returns the exit code.
 
     Nothing touches the file of --out before every check has passed.
@@ -3160,8 +3241,9 @@ def publish_pack(args, points, ways, turns, osm_timestamp, old_pack, summary):
     if (summary["published_limits"] or {}).get("lines"):
         credit += ("" if credit.endswith(".") else ".") + LIMIT_CREDIT
     blob, bbox = build_pack_bytes(points, ways, args.date, osm_timestamp,
-                                  credit, turns)
-    problems = self_check(blob, len(points), len(ways), len(turns))
+                                  credit, turns, signs)
+    problems = self_check(blob, len(points), len(ways), len(turns),
+                          len(signs))
     if problems:
         for problem in problems:
             log("SELF CHECK FAILED: " + problem)
@@ -3196,6 +3278,7 @@ def publish_pack(args, points, ways, turns, osm_timestamp, old_pack, summary):
         "turns_by_kind": dict(
             (kind, count) for kind, count in new_pack["kinds"].items()
             if kind not in KINDS),
+        "signs": len(signs),
         "bbox": [fmt_e5(value) for value in bbox],
         "osm_timestamp": osm_timestamp,
     }
@@ -3259,7 +3342,10 @@ def run(args):
 
     points, point_report = ([], None)
     turns, turn_report = ([], None)
+    signs, sign_report = ([], None)
     ways, way_report = ([], None)
+    if args.signs is not None:
+        signs, sign_report = signs_of_riders(args, source)
     if do_points:
         points, point_report = point_collector.build()
         turns, turn_report = turn_collector.build()
@@ -3280,6 +3366,7 @@ def run(args):
         "osm_timestamp_newest": max(timestamps) if timestamps else None,
         "points": point_report,
         "turns": turn_report,
+        "rider_signs": sign_report,
         "ways": way_report,
         "official_cameras": None,
         "published_limits": None,
@@ -3323,8 +3410,8 @@ def run(args):
         summary["input_problems"] = problems
         exit_code = 2
     else:
-        exit_code = publish_pack(args, points, ways, turns, min(timestamps),
-                                 old_pack, summary)
+        exit_code = publish_pack(args, points, ways, turns, signs,
+                                 min(timestamps), old_pack, summary)
         if exit_code == 0 and incomplete:
             exit_code = 3
     summary.update(source.report())
