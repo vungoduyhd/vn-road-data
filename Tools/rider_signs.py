@@ -74,6 +74,7 @@ KEEP_S = 14 * 86400              # so long the last good list stands in, and
 KEPT = "signs.tsv"               # their names in the folder with the roads
 LONGEST = "signs-longest.tsv"
 VIETNAM_S = 7 * 3600             # so much earlier the day begins there
+OLD_S = 600                      # so old may be what the server hands out
 
 USER_AGENT = "vn-pack-builder/1.0"
 MOST_BYTES = 2000000
@@ -295,7 +296,7 @@ def look_for_a_flood(signs, kept, now):
         "When somebody has sent nonsense, start the workflow erase_sign of the "
         "server with the day on which it came, %s or a later one" % (
             problem, time.strftime("%Y-%m-%d", time.gmtime(
-                kept[0][0] + VIETNAM_S))))
+                kept[0][0] - OLD_S + VIETNAM_S))))
 
 
 def newest_list(folder, address, now, say, any_number=False):
@@ -605,8 +606,8 @@ def rows_of(places, lanes):
 
 
 def counts_for(sign, vehicle):
-    """Whether these riders heed a sign, see "What the app does with it" in the
-    contract: one for cars counts for motorbikes when it is low enough."""
+    """Whether these riders heed a sign, as in the app: one for cars counts for
+    motorbikes as well when it is low enough."""
     return (sign[5] == vehicle or VEHICLES["all"] in (sign[5], vehicle)
             or (sign[5] == VEHICLES["car"] and sign[1] <= CARS_FOR_ALL))
 

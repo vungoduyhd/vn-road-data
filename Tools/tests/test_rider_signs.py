@@ -1041,9 +1041,11 @@ class ServerTests(HourTestCase):
             count, said = self.list_at(evening + hour * HOUR, *lines)
             self.assertEqual(count, 9)
             self.assertIn("came, 2026-12-24 or a later one", said)
-        self.list_at(evening + HOUR, *lines[:9])     # 00:50 in Vietnam
-        self.assertIn("came, 2026-12-25 or a later one",
-                      self.list_at(evening + 2 * HOUR, *lines)[1])
+        # At 00:05 the server may still hand out what it had at 23:55.
+        for later, day in ((900, "2026-12-24"), (HOUR, "2026-12-25")):
+            self.list_at(evening + later, *lines[:9])
+            self.assertIn("came, %s or a later one" % day,
+                          self.list_at(evening + 2 * HOUR, *lines)[1])
 
     def test_a_flood_does_not_come_in_when_nobody_looks_for_14_days(self):
         """There are no signs then, which is better than nonsense."""
