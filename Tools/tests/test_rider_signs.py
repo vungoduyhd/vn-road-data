@@ -332,25 +332,42 @@ class AlongTests(unittest.TestCase):
         return sorted((places.index(sign[:6]), sign[6]) for sign in found)
 
     def test_they_become_one_where_one_meets_the_first(self):
-        self.assertEqual(self.joined((120,), (0,), (390, {"reports": 5})),
-                         [(1, 7)])
+        self.assertEqual(self.joined((120,), (0,), (390,)), [(1, 1)])
         # Those who ride to the west meet the one in the east first.
         west = {"heading": 270}
         self.assertEqual(self.joined((120, west), (0, west), (390, west)),
-                         [(2, 3)])
+                         [(2, 1)])
+
+    def test_nobody_makes_two_days_out_of_one_evening(self):
+        """The server has counted the days of each. Two signs of one day may
+        have come in the same evening, from one person."""
+        days = [{"reports": count} for count in range(6)]
+        for signs, expected in (
+                (((0,), (100,), (200,)), (0, 1)),
+                (((0, days[3]), (100, days[2])), (0, 3)),
+                (((0, days[2]), (100, days[5])), (0, 5)),
+                # Nor does one of a single day move one of two, which would
+                # hold 390 m too early then.
+                (((0,), (390, days[5])), (1, 5)),
+                (((0,), (200, days[2]), (300, days[5])), (1, 5)),
+                (((0, days[2]), (100,)), (0, 2))):
+            self.assertEqual(self.joined(*signs), [expected], signs)
+        # How far they reach is counted from the first one all the same.
+        self.assertEqual(self.joined((0,), (200, days[2]), (500,)),
+                         [(1, 2), (2, 1)])
 
     def test_how_far_along_the_road(self):
         """Counted from the first one, or a road full of signs were one."""
-        self.assertEqual(self.joined((0,), (396,)), [(0, 2)])
+        self.assertEqual(self.joined((0,), (396,)), [(0, 1)])
         self.assertEqual(self.joined((0,), (404,)), [(0, 1), (1, 1)])
         self.assertEqual(self.joined((-300,), (0,), (300,), (600,)),
-                         [(0, 2), (2, 2)])
+                         [(0, 1), (2, 1)])
         # 300 m as the crow flies, and 500 m on the way around a bend.
         bow = tuple((200 - 200 * math.cos(turn / 9), 200 * math.sin(turn / 9))
                     for turn in range(29))
         self.assertEqual(self.joined((bow[0],), (bow[14], {"heading": 0}),
                                      (bow[26], {"heading": 285}),
-                                     roads=(bow,)), [(0, 2), (2, 1)])
+                                     roads=(bow,)), [(0, 1), (2, 1)])
 
     def test_only_what_says_the_same(self):
         for other in ({"kmh": 60}, {"vehicle": 2}, {"heading": 270},
@@ -359,7 +376,7 @@ class AlongTests(unittest.TestCase):
             self.assertEqual(self.joined((0,), (100, other)),
                              [(0, 1), (1, 1)], other)
         town = {"kind": 1, "kmh": 0, "vehicle": 0}
-        self.assertEqual(self.joined((0, town), (100, town)), [(0, 2)])
+        self.assertEqual(self.joined((0, town), (100, town)), [(0, 1)])
         self.assertEqual(self.joined((0, town), (100, dict(town, kind=2))),
                          [(0, 1), (1, 1)])
 
@@ -377,7 +394,7 @@ class AlongTests(unittest.TestCase):
                 (cars, {}, True), ({}, {"kmh": 60, "heading": 270}, True)):
             self.assertEqual(
                 self.joined((0, same), (100, between), (200, same)),
-                [(0, 2), (1, 1)] if is_one else [(0, 1), (1, 1), (2, 1)],
+                [(0, 1), (1, 1)] if is_one else [(0, 1), (1, 1), (2, 1)],
                 (same, between))
 
     def test_the_road_goes_on_in_another_piece(self):
@@ -390,16 +407,16 @@ class AlongTests(unittest.TestCase):
                       (first[::-1], second), (first[::-1], second[::-1]),
                       thirds, (first,) + crossing + (second,)):
             self.assertEqual(self.joined((0,), (300,), roads=roads),
-                             [(0, 2)], roads)
+                             [(0, 1)], roads)
         # It has another name and another kind there, and still goes on.
         self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
-            {}, {"highway": "secondary"})), [(0, 2)])
+            {}, {"highway": "secondary"})), [(0, 1)])
         # A second one that begins so far away is not the same road.
         self.assertEqual(self.joined((0,), (300,), roads=(
             first, ((0, 201), (0, 1000)))), [(0, 1), (1, 1)])
 
     def test_a_road_with_one_direction_that_comes_the_other_way(self):
-        for direction, expected in (("yes", [(0, 2)]), ("no", [(0, 2)]),
+        for direction, expected in (("yes", [(0, 1)]), ("no", [(0, 1)]),
                                     ("-1", [(0, 1)])):
             self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
                 {}, {"oneway": direction})), expected, direction)
@@ -418,7 +435,7 @@ class AlongTests(unittest.TestCase):
                     200 + 400 * math.cos(math.pi / 2 - turn))
             behind = away[0] / 4, 200 + (away[1] - 200) / 4
             signs = (0,), (behind, {"heading": 90 - degrees})
-            expected = [(0, 2)] if is_one else [(0, 1), (1, 1)]
+            expected = [(0, 1)] if is_one else [(0, 1), (1, 1)]
             line = (0, -1000), (0, 200), away
             self.assertEqual(self.joined(*signs, roads=(line,)), expected,
                              degrees)
@@ -426,7 +443,7 @@ class AlongTests(unittest.TestCase):
                              expected, degrees)
         # Another sign stands close before the corner, or close behind it.
         self.assertEqual(self.joined((0,), (190,), ((8, 200), north), roads=(
-            ((0, -1000), (0, 200), (400, 200)),)), [(0, 2), (2, 1)])
+            ((0, -1000), (0, 200), (400, 200)),)), [(0, 1), (2, 1)])
         # A bend within 30 metres is a corner, too, and a wide one is none.
         for radius, is_one in ((20, False), (60, True)):
             bow = tuple((radius - radius * math.cos(step / 10),
@@ -435,7 +452,7 @@ class AlongTests(unittest.TestCase):
             self.assertEqual(self.joined((100,), (
                 (radius + 40, 200 + radius), north), roads=(
                     ((0, -1000),) + bow + ((400, 200 + radius),),)),
-                [(0, 2)] if is_one else [(0, 1), (1, 1)], radius)
+                [(0, 1)] if is_one else [(0, 1), (1, 1)], radius)
 
     def test_where_roads_part_or_meet(self):
         """The straightest one is the same road, rather one of the same kind.
@@ -445,15 +462,15 @@ class AlongTests(unittest.TestCase):
         beside = (30, 290), {"heading": 72}
         signs = (0,), (300,), beside
         self.assertEqual(self.joined(*signs, roads=(first, straight, aside)),
-                         [(0, 2), (2, 1)])
+                         [(0, 1), (2, 1)])
         self.assertEqual(self.joined(*signs, roads=(first, aside, straight),
                                      tags=({}, {}, {"highway": "service"})),
-                         [(0, 2), (1, 1)])
+                         [(0, 1), (1, 1)])
         # The same fork, and the riders come from there.
         back, merging = {"heading": 270}, ((30, 290), {"heading": 252})
         for roads in ((first, straight, aside), (aside, straight, first)):
             self.assertEqual(self.joined((0, back), (300, back), merging,
-                                         roads=roads), [(1, 2), (2, 1)])
+                                         roads=roads), [(1, 1), (2, 1)])
             self.assertEqual(self.joined((0, back), merging, roads=roads),
                              [(0, 1), (1, 1)])
         # The straight one leads far away, drawn from here or from there.
@@ -463,7 +480,7 @@ class AlongTests(unittest.TestCase):
         # One of the same kind that bends much more is not the same road.
         self.assertEqual(self.joined((0,), (300,), roads=(
             first, ((0, 200), (300, 500)), straight), tags=(
-                {}, {}, {"highway": "secondary"})), [(0, 2)])
+                {}, {}, {"highway": "secondary"})), [(0, 1)])
 
     def test_where_a_road_begins_to_have_two_sides(self):
         """The side that comes towards the riders is not the one they take, also
@@ -472,8 +489,8 @@ class AlongTests(unittest.TestCase):
         for ahead, back in ((-12, 0), (0, 12)):
             sides = (((0, 200), (ahead, 260), (ahead, 1000)),
                      ((back, 1000), (back, 260), (0, 200)))
-            for heading, north, expected in ((90, ahead, [(0, 2)]),
-                                             (270, back, [(1, 2)])):
+            for heading, north, expected in ((90, ahead, [(0, 1)]),
+                                             (270, back, [(1, 1)])):
                 self.assertEqual(self.joined(
                     (0, {"heading": heading}),
                     ((north, 300), {"heading": heading}),
@@ -485,7 +502,7 @@ class AlongTests(unittest.TestCase):
         self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
             {}, slip)), [(0, 1), (1, 1)])
         self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
-            slip, slip)), [(0, 2)])
+            slip, slip)), [(0, 1)])
 
     def test_a_short_bend_that_leads_to_the_other_side(self):
         """The first metres of it still point ahead, more than the road does."""
@@ -493,13 +510,13 @@ class AlongTests(unittest.TestCase):
         road = (0, 200), (-60, 300), (-60, 900)
         self.assertEqual(self.joined(
             (100,), ((22, 224), {"heading": 0}), ((-60, 310),),
-            roads=(self.HALVES[0], bend, road)), [(0, 2), (1, 1)])
+            roads=(self.HALVES[0], bend, road)), [(0, 1), (1, 1)])
 
     def test_of_two_roads_side_by_side_the_nearest_counts(self):
         service = ((14, -1000), (14, 1000))
         for roads in ((self.ROAD, service), (service, self.ROAD)):
             self.assertEqual(self.joined(((5, 0),), ((9, 100),), ((6, 200),),
-                                         roads=roads), [(0, 2), (1, 1)])
+                                         roads=roads), [(0, 1), (1, 1)])
 
     def test_a_circle(self):
         """It has no beginning, and nobody runs around in it forever."""
@@ -509,7 +526,7 @@ class AlongTests(unittest.TestCase):
         circle[-1] = circle[0]
         for roads in ((circle[:13], circle[12:]), (circle,)):
             self.assertEqual(self.joined((circle[2], {"heading": 60}), (
-                circle[14], {"heading": 240}), roads=roads), [(0, 2)])
+                circle[14], {"heading": 240}), roads=roads), [(0, 1)])
         self.assertEqual(self.joined((circle[2], {"heading": 60}),
                                      roads=(circle[:13], circle[12:])),
                          [(0, 1)])
@@ -523,12 +540,8 @@ class AlongTests(unittest.TestCase):
         with mock.patch.object(rider_signs.Lanes, "goes_on", autospec=True,
                                side_effect=rider_signs.Lanes.goes_on) as asked:
             self.assertEqual(self.joined((-880,), (-890,), roads=pieces),
-                             [(1, 2)])
+                             [(1, 1)])
         self.assertLess(asked.call_count, 11)
-
-    def test_no_more_reports_than_a_line_can_have(self):
-        self.assertEqual(self.joined((0, {"reports": 999999}), (9,)),
-                         [(0, 999999)])
 
 
 # --------------------------------------------------------------------------
@@ -841,11 +854,11 @@ class RoadsAroundTests(HourTestCase):
         self.hand_out(line(), line(HOAN_KIEM), line(kmh="fast"),
                       line((1077260, 10669600), kind="town"),
                       line((1077240, 10669990), reports=2))
-        self.assertEqual(self.run_at(1), ["S 0 50 1077250 10669800 90 1 3",
+        self.assertEqual(self.run_at(1), ["S 0 50 1077240 10669990 90 1 2",
                                           "S 1 0 1077260 10669600 90 0 1"])
         self.assertNotIn("::warning::", self.text)
         changes = self.published("vn.wnchanges")
-        self.assertIn(b"\nS 0 50 1077250 10669800 90 1 3\n", changes)
+        self.assertIn(b"\nS 0 50 1077240 10669990 90 1 2\n", changes)
         self.assertEqual(pack_changes.Changes(changes).apply(base),
                          self.published())
         # The road itself is not there: nobody has told its limit to the map.

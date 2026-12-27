@@ -46,7 +46,7 @@ nào không đạt thì giữ nguyên tệp đang đăng, giờ sau làm lại.
 
 Danh sách biển do người dùng NaviTap ghi cũng được lấy lại mỗi giờ. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không
 đúng hướng của con đường thì bỏ. Người ta thường bấm khi đã đi qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà
-ghi cùng một số thì gộp thành một biển, đặt ở chỗ gặp trước. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất,
+ghi cùng một số thì gộp thành một biển, đặt ở chỗ gặp trước, số ngày tính theo chỗ được ghi nhiều ngày nhất. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất,
 tối đa 14 ngày. Một giờ mà thêm hơn 1.000 biển thì cũng vậy, chờ có người xem rồi mới lấy.
 
 GitHub hay bỏ qua lịch hẹn giờ, nên mỗi lượt tự gọi lượt sau: xong việc thì chờ 55 phút rồi mở lượt mới, một giờ sau nữa thì kiểm

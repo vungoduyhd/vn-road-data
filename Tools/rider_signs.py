@@ -32,8 +32,12 @@ Strangers have written what is in the list, so nothing is taken on trust:
 
 Riders tap when they have passed a sign, up to some hundred metres behind it.
 So signs that say the same, on one road and in one direction, within 400 m and
-with nothing else between them, become one: at the place where one meets the
-first of them, with the reports of all.
+with nothing else between them, become one, at the place where one meets the
+first of them. The list has no days, so nobody knows here whether two reports
+came on different ones: somebody may have sent the same number twice in an
+evening, 100 m apart. So the reports are not added up. The sign that came on
+most days tells on how many it was at least, and one that came on a single day
+never moves one that came on two.
 
 The log of the job is public. It says roughly how many signs were left out and
 why, but never where one of them stands. The exact numbers would tell the hour
@@ -90,6 +94,7 @@ CELL = 100                       # 1e-5 degrees, about 110 m
 PIECE = 500                      # the pieces of the map around the signs
 AROUND = 400                     # they reach at least so far, about 440 m
 JOIN_M = 400.0                   # so far along the road signs become one
+SURE = 2                         # so many days make one certain in the app
 # How a road goes on, as the app has it in SeenSign.swift: a sign counts up to
 # there, so what stands behind it has to stay.
 CORNER_DEGREES = 50.0
@@ -617,7 +622,7 @@ def counts_for(sign, vehicle):
 def join_along(places, lanes):
     """The signs, sorted, one for all that say the same within JOIN_M of the
     first one, up to a corner or a sign that says something else to them."""
-    lines = []                   # [sign, metres, reports]
+    lines = []                   # [sign, metres of the first one, reports]
     for row, line, metres in rows_of(places, lanes):
         first, before = {}, row[0][0]
         for here, sign in row:
@@ -629,11 +634,13 @@ def join_along(places, lanes):
             if words not in first or here - first[words][1] > JOIN_M:
                 first[words] = [sign, here, 0]
                 lines.append(first[words])
-            first[words][2] += sign[6]
+            one = first[words]
+            if one[2] < SURE <= sign[6]:
+                one[0] = sign
+            one[2] = max(one[2], sign[6])
             first = {other: one for other, one in first.items() if
                      other[:2] == words[:2] or not counts_for(sign, other[2])}
-    return sorted(sign[:6] + (min(reports, MOST_REPORTS),)
-                  for sign, _, reports in lines)
+    return sorted(sign[:6] + (reports,) for sign, _, reports in lines)
 
 
 def signs_for_pack(path, sources):
