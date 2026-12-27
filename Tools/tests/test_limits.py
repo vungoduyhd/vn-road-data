@@ -517,7 +517,10 @@ class TableOfTheProjectTests(unittest.TestCase):
         self.assertEqual(len(set(keys)), len(keys))
         rows = limits.read_table(TABLE)
         self.assertEqual([entry.title for entry in rows if entry.bad_number()], [])
-        self.assertEqual(set(entry.source.split("/")[0] for entry in rows), set(keys))
+        self.assertLessEqual(set(entry.source.split("/")[0] for entry in rows), set(keys))
+        with open(TABLE, encoding="utf-8") as handle:           # the rows that are switched off have a source, too
+            text = handle.read()
+        self.assertEqual([key for key in keys if "\t%s/" % key not in text], [])
         for entry in rows:
             for lat5, lon5 in entry.ends:
                 self.assertTrue(builder.inside_pack_box(lat5, lon5, lat5, lon5), entry.title)

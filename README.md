@@ -5,8 +5,9 @@ liệu và công cụ tạo ra dữ liệu đó:
 
 - **Điểm cảnh báo**, khoảng 17.300 điểm: đường ngang đường sắt, gờ giảm tốc, đèn tín hiệu, trạm thu phí, biển dừng, chỗ nguy
   hiểm, camera. Giao lộ rộng có vài điểm đèn, nên đi bên nào của đường cũng gặp.
-- **Giới hạn tốc độ** của khoảng 45.600 đoạn đường có ghi số trên OpenStreetMap: gần hết các đường cao tốc, khoảng một phần
-  ba quốc lộ và đường chính, rất ít đường nhỏ. Đường nào ô tô và xe máy có số khác nhau thì ghi riêng từng loại xe.
+- **Giới hạn tốc độ** của khoảng 45.900 đoạn đường, gần như đều lấy số ghi trên OpenStreetMap: gần hết các đường cao tốc, khoảng
+  một phần ba quốc lộ và đường chính, rất ít đường nhỏ. Đường nào ô tô và xe máy có số khác nhau thì ghi riêng từng loại xe. Vài
+  đường OpenStreetMap chưa có số thì lấy số cơ quan chức năng đã công bố, xem `Tools/limits/README.md`.
 - **Biển cấm rẽ trái, rẽ phải, đi thẳng, quay đầu** và biển chỉ cho đi một hướng, khoảng 3.400 biển. Biển nào cũng ghi rõ cấm
   xe gì, cấm giờ nào. Hơn một nửa không cấm xe máy.
 - **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
@@ -47,8 +48,10 @@ chạy lại, và GitHub chỉ gửi email báo lỗi cho lượt chạy theo l�
 | `Tools/hourly.py` | Ghép dữ liệu mỗi giờ rồi đăng |
 | `Tools/build_vn_pack.py` | Tạo tệp dữ liệu. Định dạng ghi ở đầu mã |
 | `Tools/turn_signs.py` | Đọc biển cấm rẽ trên OpenStreetMap: ở đâu, cấm xe gì, giờ nào |
+| `Tools/published_limits.py` | Tìm trên bản đồ những đoạn đường có số do cơ quan chức năng công bố |
 | `Tools/pack_changes.py` | Tạo phần vừa đổi. Định dạng cũng ghi ở đầu mã |
 | `Tools/cameras/` | Bảng camera phạt nguội và nguồn của từng danh sách |
+| `Tools/limits/` | Bảng giới hạn tốc độ do cơ quan chức năng công bố và nguồn của từng số |
 | `Tools/tests/` | Bài kiểm tra. Sửa công cụ hoặc bảng camera thì phải đạt hết mới được đăng |
 | `first/vn.wnpack` | Bản đầu tiên. Lúc đầu, phần vừa đổi được so với bản này |
 | `history.tsv` | Mỗi tuần một dòng: số điểm và số đoạn đường |
@@ -64,6 +67,7 @@ dùng thì ghi nguồn, ai sửa rồi phát hành thì để cùng giấy phép
 
 Road alert points, posted speed limits and the signs that forbid a turn, for Vietnam, kept as fresh as OpenStreetMap: a weekly
 start from Geofabrik's extract, then the hourly changes of OpenStreetMap. The enforcement cameras that the police and the
-provinces of Vietnam publish are in it as well, located on OpenStreetMap. The two addresses above never change: the whole file,
-and only what is new. The formats are described at the top of `Tools/build_vn_pack.py` and `Tools/pack_changes.py`. For
-information only: the signs on the road always count. Data © OpenStreetMap contributors, Open Database License 1.0.
+provinces of Vietnam publish are in it as well, located on OpenStreetMap, and so are speed limits that the road authorities have
+published, on roads where the map has none. The two addresses above never change: the whole file, and only what is new. The
+formats are described at the top of `Tools/build_vn_pack.py` and `Tools/pack_changes.py`. For information only: the signs on the
+road always count. Data © OpenStreetMap contributors, Open Database License 1.0.

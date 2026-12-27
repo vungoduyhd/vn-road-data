@@ -54,7 +54,8 @@ Võ Văn Kiệt|Đại lộ Đông Tây	10.71697,106.60091 10.76547,106.70004		5
 3. Nguồn mới thì thêm một dòng vào `sources.tsv`.
 4. Chạy bài kiểm tra: `cd Tools/tests`, rồi `python -X utf8 -B -m unittest test_limits`.
 
-Muốn bỏ một dòng thì thêm dấu `#` vào đầu dòng đó.
+Muốn tắt một dòng thì thêm dấu `#` vào đầu dòng đó, bỏ dấu `#` là bật lại. Cuối bảng có một số dòng đang tắt: số của chúng khớp với
+OpenStreetMap chưa tới ba phần tư số km so được, nên chưa biết bên nào đúng. Có người ra tận nơi xem biển rồi hãy bật.
 
 Thấy biển ngoài đường khác với app thì sửa thẳng trên [openstreetmap.org](https://www.openstreetmap.org) là tốt nhất: số trên bản đồ
 luôn được dùng trước bảng này.
