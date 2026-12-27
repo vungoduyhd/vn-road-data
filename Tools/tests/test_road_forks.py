@@ -151,6 +151,17 @@ class Forks(unittest.TestCase):
         town.road([(0, 0), (30, -8), (60, 0)], name="Đường Lớn")
         self.assertEqual(town.find(), [])
 
+    def test_only_the_place_behind_an_island_counts(self):
+        """The road runs round an island on both sides and parts for good behind it."""
+        town = Town()
+        town.road([(-300, 0), (0, 0)], name="Đường Lớn")
+        town.road([(0, 0), (60, 0)], name="Đường Lớn")
+        town.road([(0, 0), (30, -8), (60, 0)], name="Đường Lớn")
+        town.road([(60, 0), (120, 0)], name="Dốc Cầu")
+        town.road([(120, 0), (220, 0)], name="Cầu Kênh", flags=BRIDGE)
+        town.road([(60, 0), (90, -10), (500, -10)], name="Đường Lớn")
+        self.assertEqual([fork.point for fork in town.find()], [at(60, 0)])
+
     def test_the_exit_of_an_expressway_is_no_fork(self):
         town = Town()
         overpass(town)
@@ -167,9 +178,11 @@ class Forks(unittest.TestCase):
     def test_a_piece_of_a_metre_does_not_turn_the_road(self):
         town = Town()
         overpass(town)
-        town.ways[0].points = [at(-300, 0), at(-1, 0)]
-        town.road([(-1, 0), (-1, 1), (0, 0)], name="Đường Lớn")
-        self.assertEqual(len(town.find()), 1)
+        town.ways[0].points = [at(-300, -1), at(-1, -1)]
+        town.road([(-1, -1), (0, 0)], name="Đường Lớn")
+        found = town.find()
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].heading, 90, delta=6)
 
     def test_the_middle_road_is_reached_over_a_short_piece(self):
         """The bridge stands in the middle road, the rider comes along the side of it."""
@@ -281,6 +294,16 @@ class Sides(unittest.TestCase):
         self.assertEqual(self.answer([(-300, -4), (500, -4)], item=(forks.OVERPASS,) + item[1:]), [side.NOT_SURE])
         nameless = item[:4] + (forks.NAME_OF_STREET, "Phố Dài") + item[6:]
         self.assertEqual(self.answer([(-300, -4), (500, -4)], item=nameless), [side.NOT_SURE])
+
+    def test_a_fork_of_the_lane_below_is_not_passed_up_on_the_bridge(self):
+        """The lane beside the bridge parts again 10 m beside the route."""
+        below = (forks.OVERPASS, at(150, -10), 90, 40, 0, "Cầu vượt Khác", [at(150, -10), at(700, -60)], [at(150, -10), at(700, -14)], 100)
+        index = side.Index([self.item, below])
+        up = side.answers_for(side.Line([at(-300, 0), at(700, 0)]), index)
+        self.assertEqual([(fork.name, answer) for _, fork, answer, _ in up], [("Cầu vượt Ngã Tư", side.UP)])
+        ground = side.Line([at(-300, 0), at(0, 0), at(30, -10), at(150, -10), at(700, -14)])
+        self.assertEqual([(fork.name, answer) for _, fork, answer, _ in side.answers_for(ground, index)],
+                         [("Cầu vượt Ngã Tư", side.STAYS), ("Cầu vượt Khác", side.STAYS)])
 
     def test_one_word_for_a_bridge_with_two_forks(self):
         second = (self.item[0], at(-150, 0), 90, 210, 0, self.item[5], [at(-150, 0), at(500, 0)], [at(-150, 0), at(-120, -12), at(400, -12)], 200)

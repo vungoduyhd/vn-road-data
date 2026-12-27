@@ -41,6 +41,8 @@ SAMPLES_MIN = 4                  # of STEP_M each
 TURNS = frozenset((-8, -3, -2, -1, 1, 2, 3, 6, 8))
 TURN_FROM_M = 15.0               # a turn that close to the fork may be the one that led there
 RAMP_M = 200.0                   # farther up a long bridge may have ramps of its own
+ON_OUR_LINE_M = 1.5              # a fork that lies on one of our own lines, both come from the same map
+BESIDE_OUR_LINE_M = 3.0
 SAME_BRIDGE_M = 40.0             # two forks before one bridge see its first metre at the same place of the route
 
 
@@ -280,7 +282,26 @@ def answers_for(line, index, instructions=()):
     for fork in index.along(line):
         for start in passes(line, fork):
             found.append((start, fork) + answer_of(line, start, fork, instructions))
-    return sorted(found, key=lambda item: (item[0], item[1].point))
+    return on_the_way_taken(sorted(found, key=lambda item: (item[0], item[1].point)))
+
+
+def on_the_way_taken(answers):
+    """The answers without the forks of the lane beside the bridge, for a rider who is up on it, and the other way round.
+
+    The lane parts again, a few metres beside the route, and that place looks as if the route came through it.
+    """
+    found = []
+    for item in answers:
+        point = item[1].point
+        for _, fork, answer, _ in found:
+            if answer == NOT_SURE:
+                continue
+            taken, other = (fork.up, fork.stay) if answer == UP else (fork.stay, fork.up)
+            if other.distance(point) <= ON_OUR_LINE_M and taken.distance(point) >= BESIDE_OUR_LINE_M:
+                break
+        else:
+            found.append(item)
+    return found
 
 
 def one_for_each_bridge(answers):
