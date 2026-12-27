@@ -103,7 +103,23 @@ redLightCamera	21.38184	103.01604			dienbien-1/1	Ngã tư Đồi A1: Hoàng Văn
 redLightCamera	21.38870	103.01580			dienbien-1/2	Ngã tư Quảng trường 7/5: Trần Can - Võ Nguyên Giáp, phường Điện Biên Phủ, Điện Biên (red light, lane, line) (coordinates printed on the picture of the camera: 21.388442, 103.01571)	2025-09
 redLightCamera	21.39757	103.02115			dienbien-1/3	Ngã ba Đường mới: Trường Chinh - Võ Nguyên Giáp, phường Điện Biên Phủ, Điện Biên (red light, lane, line)	2025-09
 redLightCamera	21.38610	103.02266			dienbien-1/4	Ngã tư Sân vận động: Trường Chinh - Hoàng Công Chất, phường Điện Biên Phủ, Điện Biên (red light, lane, line)	2025-09
+trafficCamera	17.46998	106.61716			donghoi-1/3	Ngã tư Trần Hưng Đạo - Hai Bà Trưng, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2022-06
+trafficCamera	17.44994	106.57110			donghoi-1/7	Ngã tư Lý Thái Tổ - đường Hồ Chí Minh, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2022-06
+trafficCamera	17.46231	106.62296			donghoi-1/11	Nút giao Lê Lợi - Nguyễn Hữu Cảnh, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.46418	106.61950			donghoi-1/12	Nút giao Nguyễn Hữu Cảnh - 23 Tháng 8, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.45874	106.61504			donghoi-1/13	Nút giao Phạm Văn Đồng - 23 Tháng 8, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.46439	106.59071			donghoi-1/14	Nút giao Hà Huy Tập - đường tránh Đồng Hới (Quốc lộ 1), Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.46604	106.59847			donghoi-1/15	Nút giao Trần Hưng Đạo - Hoàng Diệu, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.46675	106.60461			donghoi-1/17	Nút giao Trần Hưng Đạo - Phạm Văn Đồng, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.47232	106.60420			donghoi-1/18	Nút giao Hữu Nghị - Tố Hữu, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.47613	106.60383			donghoi-1/20	Nút giao Trần Quang Khải - Hữu Nghị, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.48429	106.60406			donghoi-1/21	Nút giao Hữu Nghị - Lý Thường Kiệt, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.48815	106.60025			donghoi-1/22	Nút giao F325 - Lý Thường Kiệt, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.47738	106.62060			donghoi-1/25	Nút giao Trần Quang Khải - Lý Thường Kiệt, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
+trafficCamera	17.47109	106.62245			donghoi-1/26	Nút giao Trần Hưng Đạo - Lý Thường Kiệt, Đồng Hới, Quảng Trị (Quảng Bình cũ)	2023-02
 speedCamera	10.90820	107.36857			dongnai-1/1	Đo tốc độ: Quốc lộ 1, ngã ba Suối Cát, xã Suối Cát, Xuân Lộc, Đồng Nai (no kilometer)	2021-05
+redLightCamera	10.94215	106.96154			dongnai-4/1	Đường ngang Km 1681+200 đường sắt Bắc - Nam, Đồng Nai (level crossing, red light, camera)	2026-10
+speedCamera	10.39742	106.08546			dongthap-1/6	Đo tốc độ: Km 9+300 tuyến tránh Cai Lậy (Quốc lộ 1), ấp Bình Trị, xã Bình Phú, Đồng Tháp (Tiền Giang cũ)	2026-07
 trafficCamera	10.47969	106.36455			dongthap-2/1	Km 1955+700 Quốc lộ 1, chốt đèn cổng Khu công nghiệp Tân Hương, ấp Tân Thạnh, xã Tân Hương, Đồng Tháp (Tiền Giang cũ), cả hai chiều Mỹ Tho - TP.HCM (system records speed, red light, helmet, belt)	2025-08
 speedCamera	13.85918	109.13972		50	gialai-1/1	Đo tốc độ: Km 16+800 Quốc lộ 19, ngã ba Quốc lộ 19 cũ - Quốc lộ 19 mới, xã Tuy Phước (Phước Lộc), Gia Lai (Bình Định cũ), giới hạn 50 km/h (coordinates printed on the picture of the camera, small print: 13°51'33.048"N 109°8'23.0"E = 13.85918, 109.13972)	2025-08
 redLightCamera	13.78298	109.22806			gialai-1/2	Giao lộ Đống Đa - Ỷ Lan, phường Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2025-08
@@ -117,6 +133,11 @@ redLightCamera	13.85662	109.03615			gialai-4/1	Ngã tư Quốc lộ 19 mới - �
 speedCamera	13.74154	109.09316		50	gialai-4/2	Đo tốc độ: ngã tư Đường tỉnh 638 - Quốc lộ 19C, xã Canh Vinh, Vân Canh, Gia Lai (Bình Định cũ), giới hạn 50 km/h (coordinates printed on the picture of the camera: 13.741545, 109.093157)	2025-04
 redLightCamera	13.98102	107.99466			gialai-6/1	Ngã tư Phan Đình Phùng - Đinh Tiên Hoàng, phường Diên Hồng, Pleiku, Gia Lai (red light)	2026-11
 redLightCamera	13.97788	107.99753			gialai-6/2	Nút giao Trần Phú - Hoàng Văn Thụ, phường Diên Hồng, Pleiku, Gia Lai (red light, speed, stopping; the camera works 24 hours)	2026-11
+redLightCamera	13.76817	109.21685			gialai-9/1	Nút giao Nguyễn Thái Học - Võ Văn Dũng, Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2026-08
+redLightCamera	13.76302	109.21733			gialai-9/2	Nút giao Ngô Mây - Nguyễn Lữ - Nguyễn Thị Định, Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2026-08
+redLightCamera	13.75208	109.21047			gialai-9/3	Nút giao Tây Sơn - Võ Liệu - Trần Quang Khải - Nguyễn Thị Định, Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2026-08
+redLightCamera	13.77593	109.23095			gialai-9/5	Nút giao Trần Hưng Đạo - Trần Cao Vân, Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2026-08
+redLightCamera	13.76464	109.21457			gialai-10/1	Ngã tư Ngô Mây - Nguyễn Thái Học, Quy Nhơn, Gia Lai (Bình Định cũ) (red light)	2024-10
 trafficCamera	22.83031	104.98798			hagiang-1/2	Ngã tư Trần Phú - Trần Hưng Đạo, phường Trần Phú, TP Hà Giang (Ngã tư Thành ủy)	2025-04
 trafficCamera	22.83061	104.98627			hagiang-1/3	Ngã tư Nguyễn Thái Học - Trần Hưng Đạo, phường Trần Phú, TP Hà Giang (Ngã tư chợ)	2025-04
 trafficCamera	22.83025	104.98357			hagiang-1/4	Ngã tư Quốc lộ 4C - Trần Hưng Đạo, phường Nguyễn Trãi, TP Hà Giang (Ngã tư Bảo tàng)	2025-04
@@ -605,34 +626,17 @@ trafficCamera	20.97228	105.82050			hanoi-2/246	Trước tòa nhà CT12C - Kim V�
 speedCamera	18.35603	105.84639	151		hatinh-1/7	Đo tốc độ: Km 3+500 đường tránh TP Hà Tĩnh, hướng Hà Tĩnh đi Quảng Bình	2020-04
 redLightCamera	18.29478	105.90288			hatinh-1/8	Km 12+630 đường tránh TP Hà Tĩnh (camera đèn đỏ)	2020-04
 trafficCamera	10.76297	106.78327			hcm-1/1	Nguyễn Thị Định - Đường A	2025-11
-trafficCamera	10.83536	106.76608			hcm-1/2	Ngã tư Bình Thái	2025-11
-trafficCamera	10.83562	106.76563			hcm-1/2	Ngã tư Bình Thái	2025-11
-trafficCamera	10.79344	106.71822			hcm-1/3	Nguyễn Hữu Cảnh - đường vào tòa The Manor	2025-11
-trafficCamera	10.79546	106.71000			hcm-1/4	Xô Viết Nghệ Tĩnh - Nguyễn Văn Lạc	2025-11
-trafficCamera	10.79275	106.70741			hcm-1/5	Xô Viết Nghệ Tĩnh - Phan Văn Hân	2025-11
 trafficCamera	10.78051	106.69588			hcm-1/6	Nguyễn Thị Minh Khai - Pasteur	2025-11
 trafficCamera	10.78288	106.69812			hcm-1/7	Nguyễn Thị Minh Khai - Hai Bà Trưng	2025-11
 trafficCamera	10.78457	106.69968			hcm-1/8	Nguyễn Thị Minh Khai - Mạc Đĩnh Chi	2025-11
-trafficCamera	10.78659	106.70161			hcm-1/9	Nguyễn Thị Minh Khai - Đinh Tiên Hoàng	2025-11
 trafficCamera	10.78863	106.70352			hcm-1/10	Nguyễn Thị Minh Khai - Nguyễn Bỉnh Khiêm	2025-11
 trafficCamera	10.78786	106.69197			hcm-1/11	Võ Thị Sáu - Hai Bà Trưng	2025-11
 trafficCamera	10.78591	106.68999			hcm-1/12	Võ Thị Sáu - Pasteur	2025-11
-trafficCamera	10.78128	106.68542			hcm-1/13	Võ Thị Sáu - Trương Định	2025-11
-trafficCamera	10.78010	106.68424			hcm-1/14	Võ Thị Sáu - Bà Huyện Thanh Quan	2025-11
-trafficCamera	10.77891	106.68306			hcm-1/15	Võ Thị Sáu - Nguyễn Thông	2025-11
-trafficCamera	10.77786	106.68489			hcm-1/16	Điện Biên Phủ - Nguyễn Thông	2025-11
-trafficCamera	10.77897	106.68609			hcm-1/17	Điện Biên Phủ - Bà Huyện Thanh Quan	2025-11
-trafficCamera	10.78006	106.68722			hcm-1/18	Điện Biên Phủ - Trương Định	2025-11
-trafficCamera	10.78125	106.68846			hcm-1/19	Điện Biên Phủ - Trần Quốc Thảo	2025-11
-trafficCamera	10.78240	106.68967			hcm-1/20	Điện Biên Phủ - Lê Quý Đôn	2025-11
-trafficCamera	10.78436	106.69166			hcm-1/21	Điện Biên Phủ - Pasteur	2025-11
 trafficCamera	10.78548	106.69281			hcm-1/22	Điện Biên Phủ - Phạm Ngọc Thạch	2025-11
 trafficCamera	10.78645	106.69374			hcm-1/23	Điện Biên Phủ - Hai Bà Trưng	2025-11
-trafficCamera	10.79041	106.69749			hcm-1/24	Điện Biên Phủ - Đinh Tiên Hoàng	2025-11
 trafficCamera	10.88767	106.60243			hcm-1/25	Đặng Thúc Vịnh - Tô Ký	2025-11
 trafficCamera	10.89085	106.61343			hcm-1/26	Đặng Thúc Vịnh - Trịnh Thị Miếng	2025-11
 trafficCamera	10.89531	106.62175			hcm-1/27	Đặng Thúc Vịnh - Nguyễn Thị Ngâu	2025-11
-trafficCamera	10.90890	106.64430			hcm-1/28	Đặng Thúc Vịnh - Lê Văn Khương	2025-11
 trafficCamera	10.80125	106.71150			hcm-3/1	Ngã tư Hàng Xanh, quận Bình Thạnh, TP.HCM	2025-02
 trafficCamera	10.80163	106.71114			hcm-3/1	Ngã tư Hàng Xanh, quận Bình Thạnh, TP.HCM	2025-02
 trafficCamera	10.77818	106.69650			hcm-3/4	Đường Lê Duẩn, Quận 1, TP.HCM (all 8 junctions of the road have cameras)	2025-02
@@ -643,6 +647,27 @@ trafficCamera	10.78238	106.70041			hcm-3/4	Đường Lê Duẩn, Quận 1, TP.HC
 trafficCamera	10.78318	106.70118			hcm-3/4	Đường Lê Duẩn, Quận 1, TP.HCM (all 8 junctions of the road have cameras)	2025-02
 trafficCamera	10.78521	106.70308			hcm-3/4	Đường Lê Duẩn, Quận 1, TP.HCM (all 8 junctions of the road have cameras)	2025-02
 trafficCamera	10.78725	106.70500			hcm-3/4	Đường Lê Duẩn, Quận 1, TP.HCM (all 8 junctions of the road have cameras)	2025-02
+redLightCamera	10.79041	106.69749			hcm-6/2	Điện Biên Phủ - Đinh Tiên Hoàng, phường Tân Định, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78436	106.69166			hcm-6/3	Điện Biên Phủ - Pasteur, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78010	106.68424			hcm-6/5	Võ Thị Sáu - Bà Huyện Thanh Quan, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78984	106.59558			hcm-6/6	Lê Đức Anh (Quốc lộ 1) - Tân Kỳ Tân Quý, phường Tân Tạo và Bình Hưng Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.79344	106.71822			hcm-6/7	Giao lộ trước tòa nhà The Manor, số 91 Nguyễn Hữu Cảnh, phường Thạnh Mỹ Tây, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.79275	106.70741			hcm-6/8	Xô Viết Nghệ Tĩnh - Phan Văn Hân, phường Thạnh Mỹ Tây, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.79787	106.59726			hcm-6/9	Lê Đức Anh (Quốc lộ 1) - Liên khu 4-5, phường Tân Tạo, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.66482	106.56980			hcm-6/10	Lê Khả Phiêu (Quốc lộ 1) - Đinh Đức Thiện, xã Bình Chánh, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.90890	106.64430			hcm-6/11	Đặng Thúc Vịnh - Lê Văn Khương, xã Đông Thạnh, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78006	106.68722			hcm-6/12	Điện Biên Phủ - Trương Định, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.77786	106.68489			hcm-6/13	Điện Biên Phủ - Nguyễn Thông, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.77891	106.68306			hcm-6/14	Võ Thị Sáu - Nguyễn Thông, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78125	106.68846			hcm-6/15	Điện Biên Phủ - Trần Quốc Thảo, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78240	106.68967			hcm-6/16	Điện Biên Phủ - Lê Quý Đôn, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.83536	106.76608			hcm-6/17	Võ Nguyên Giáp - Đỗ Xuân Hợp (ngã tư Bình Thái), phường Phước Long, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.83562	106.76563			hcm-6/17	Võ Nguyên Giáp - Đỗ Xuân Hợp (ngã tư Bình Thái), phường Phước Long, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.77897	106.68609			hcm-6/19	Điện Biên Phủ - Bà Huyện Thanh Quan, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.79546	106.71000			hcm-6/20	Xô Viết Nghệ Tĩnh - Nguyễn Văn Lạc, phường Thạnh Mỹ Tây, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78659	106.70161			hcm-6/21	Nguyễn Thị Minh Khai - Đinh Tiên Hoàng, phường Sài Gòn, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.78128	106.68542			hcm-6/22	Võ Thị Sáu - Trương Định, phường Xuân Hòa, TP.HCM (camera đèn đỏ)	2025-11
+redLightCamera	10.72232	106.60086			hcm-6/24	Lê Khả Phiêu (Quốc lộ 1) - Trần Đại Nghĩa, xã Tân Nhựt, TP.HCM (camera đèn đỏ)	2025-11
 redLightCamera	16.57484	107.51171			hue-2/1	Nút giao Nguyễn Vịnh - Nguyễn Kim Thành, Quảng Điền, TP Huế (red light)	2025-01
 redLightCamera	20.93353	106.05749			hungyen-1/1	Ngã tư Phố Nối, Quốc lộ 5, thị xã Mỹ Hào, Hưng Yên (red light)	2022-08
 redLightCamera	20.66496	106.05851			hungyen-1/2	Ngã tư Nguyễn Văn Linh - Hải Thượng Lãn Ông, TP Hưng Yên, Hưng Yên (red light)	2022-08
@@ -661,6 +686,8 @@ speedCamera	10.92540	108.02950	260		lamdong-1/1	Đo tốc độ: Km 1712+800 Qu�
 speedCamera	10.84215	107.63340	113	50	lamdong-1/2	Đo tốc độ: Km 1762+150 Quốc lộ 1A, Lâm Đồng (Bình Thuận cũ), hướng Đồng Nai đi Ninh Thuận, tọa độ in trên ảnh của camera 10.84215, 107.63340, giới hạn 50 km/h (năm 2022)	2026-03
 redLightCamera	10.82744	107.73506			lamdong-1/3	Km 1749+660 Quốc lộ 1A, Lâm Đồng (Bình Thuận cũ) (camera đèn đỏ)	2026-03
 redLightCamera	10.95030	108.10150	95		lamdong-1/5	Km 1702+420 Quốc lộ 1A, Lâm Đồng (Bình Thuận cũ) (camera đèn đỏ), hướng Đồng Nai đi Ninh Thuận, tọa độ in trên ảnh của camera 10.9503, 108.1015	2026-03
+speedCamera	11.20507	108.36113	304		lamdong-2/1	Đo tốc độ: Km01+610 Quốc lộ 28B, hướng Phan Thiết đi Đà Lạt, Lâm Đồng	2026-10
+trafficCamera	11.68556	108.32387	295		lamdong-2/5	Km0+780 đường ĐT724, hướng từ Quốc lộ 20 đi Lâm Hà, Lâm Đồng	2026-10
 redLightCamera	21.85348	106.77154			langson-1/1	Ngã tư Quốc lộ 1A - Ngô Quyền, TP Lạng Sơn, Lạng Sơn (red light)	2023-01
 trafficCamera	21.85101	106.76235			langson-3/2	Nút giao Bà Triệu - Phai Vệ, TP Lạng Sơn cũ, Lạng Sơn (AI camera)	2026-01
 trafficCamera	21.85288	106.75972			langson-3/3	Ngã 5 chợ Đông Kinh, TP Lạng Sơn cũ, Lạng Sơn (AI camera)	2026-01
@@ -688,6 +715,7 @@ trafficCamera	19.05712	105.58061			nghean-2/2	Đường ngang Km 273+620 đườ
 trafficCamera	18.87393	105.62093			nghean-2/3	Đường ngang Km 295+600 đường sắt Bắc - Nam, xã Hải Lộc, Nghệ An (level crossing, sign on camera fines)	2026-05
 trafficCamera	18.74256	105.65894			nghean-2/4	Đường ngang Km 312+835 đường sắt Bắc - Nam, phường Vinh Hưng, Nghệ An (level crossing, sign on camera fines)	2026-05
 trafficCamera	18.68122	105.66299			nghean-2/5	Đường ngang Km 319+764 đường sắt Bắc - Nam, phường Thành Vinh, Nghệ An (level crossing, sign on camera fines)	2026-05
+trafficCamera	18.69768	105.68582			nghean-4/1	Ngã tư đại lộ Lê Nin - Phạm Đình Toái, TP Vinh cũ, Nghệ An	2025-02
 trafficCamera	20.54133	105.91250	83		ninhbinh-1/2	Ngã ba Lý Thường Kiệt - Quốc lộ 1A (cầu Hồng Phú), phường Phủ Lý, Ninh Bình (Hà Nam cũ), hướng từ Lý Thường Kiệt ra Quốc lộ 1A	2026-12
 trafficCamera	20.53800	105.95860			ninhbinh-1/3	Ngã ba Quốc lộ 21B - đường nối hai cao tốc (gần bệnh viện Bạch Mai), phường Liêm Tuyền, Ninh Bình (Hà Nam cũ), hướng từ Phủ Lý đi Lý Nhân và hướng từ Bình Lục đi Phủ Lý (VT010, coordinates printed on the picture of the camera: 20.5376, 105.959, longitude rounded)	2026-12
 trafficCamera	20.48312	106.05183			ninhbinh-1/4	Ngã tư Đường tỉnh 975 - Quốc lộ 21B, xã Bình An, Ninh Bình (Hà Nam cũ), trên Quốc lộ 21B hướng đi Nam Định và trên Đường tỉnh 975 hướng đi xã An Nội	2026-12
@@ -769,6 +797,7 @@ redLightCamera	15.11321	108.80324			quangngai-1/1	Ngã tư Phan Đình Phùng - 
 trafficCamera	20.97218	107.01422			quangninh-1/2	Nút giao Bến xe khách Bãi Cháy, Quốc lộ 18, TP Hạ Long, Quảng Ninh	2020-07
 trafficCamera	20.97299	107.01594			quangninh-1/3	Ngã tư Ao Cá, TP Hạ Long, Quảng Ninh	2020-07
 trafficCamera	21.08866	106.51853			quangninh-2/3	Ngã sáu Đức Chính, Quốc lộ 18, Đông Triều, Quảng Ninh	2019-12
+trafficCamera	21.53288	107.97205			quangninh-3/2	Ngã tư cầu Hòa Bình: Trần Phú - Đại lộ Hòa Bình, phường Móng Cái 1, Quảng Ninh	2026-09
 trafficCamera	17.46968	106.61548			quangtri-1/1	Nút giao Lý Nam Đế - Trần Hưng Đạo, Đồng Hới, Quảng Trị (Quảng Bình cũ) (lane)	2026-05
 trafficCamera	16.79916	107.12609			quangtri-2/9	Km 760+760 Quốc lộ 1, ngã tư Quốc lộ 1 - Thuận Châu - Điện Biên Phủ, TP Đông Hà, Quảng Trị	2021-07
 trafficCamera	16.76611	107.16812			quangtri-2/10	Km 766+800 Quốc lộ 1, ngã tư Quốc lộ 1 phía Bắc tuyến tránh thị xã Quảng Trị, Quảng Trị	2021-07

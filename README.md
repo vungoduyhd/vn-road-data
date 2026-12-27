@@ -7,7 +7,7 @@ liệu và công cụ tạo ra dữ liệu đó:
   hiểm, camera.
 - **Giới hạn tốc độ** của khoảng 44.500 đoạn đường có ghi số trên OpenStreetMap: gần hết các đường cao tốc, khoảng một phần
   ba quốc lộ và đường chính, rất ít đường nhỏ.
-- **822 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
+- **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
   `Tools/cameras/sources.tsv`.
 
 Hai địa chỉ tải về, không bao giờ đổi:
