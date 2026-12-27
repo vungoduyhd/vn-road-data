@@ -991,6 +991,8 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(4)), 50)
         self.hand_out(*lines)
         self.assertEqual(len(self.run_at(5)), 50)
+        # Somebody may start a run by hand for another reason.
+        self.assertEqual(len(self.run_at(5, by="hand")), 50)
         self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 501)
         self.assertEqual(len(self.run_at(7)), 501)
 
@@ -1046,6 +1048,11 @@ class ServerTests(HourTestCase):
             self.list_at(evening + later, *lines[:9])
             self.assertIn("came, %s or a later one" % day,
                           self.list_at(evening + 2 * HOUR, *lines)[1])
+        # Three days later there are fewer signs. That list is the last good
+        # one, and not the longest.
+        self.assertEqual(self.list_at(evening + 72 * HOUR, *lines[:5])[0], 5)
+        self.assertIn("came, 2026-12-27 or a later one",
+                      self.list_at(evening + 73 * HOUR, *lines)[1])
 
     def test_a_flood_does_not_come_in_when_nobody_looks_for_14_days(self):
         """There are no signs then, which is better than nonsense."""
