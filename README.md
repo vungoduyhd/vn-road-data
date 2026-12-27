@@ -46,10 +46,12 @@ với tệp đang đăng: số điểm, số đoạn đường, số biển cấ
 nào không đạt thì giữ nguyên tệp đang đăng, giờ sau làm lại.
 
 Danh sách biển do người dùng NaviTap ghi mỗi tuần mới có bản mới, nhưng giờ nào cũng lấy lại, vì biển sai đã bị xóa thì phải mất
-ngay. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không đúng hướng của con đường thì bỏ. Người ta thường bấm khi đã đi
-qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà ghi cùng một số thì gộp thành một biển, đặt ở chỗ được ghi nhiều
-ngày nhất, có nhiều chỗ ngang nhau thì lấy chỗ gặp trước. Cùng một chiều đường mà trong vòng 60 m có hai số khác nhau cho cùng
-loại xe thì giữ số được ghi nhiều ngày hơn, ngang nhau thì giữ số thấp hơn.
+ngay. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không đúng hướng của con đường thì bỏ. Hai đường chạy sát nhau, như làn
+xe máy cạnh đường lớn, thì biển thuộc về đường gần hơn, nhưng đường nào trên bản đồ đã có đúng số đó thì được tính gần thêm 8 m, vì
+vị trí ghi hay lệch vài mét. Người ta thường bấm khi đã đi qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà ghi
+cùng một số thì gộp thành một biển, đặt ở chỗ được ghi nhiều ngày nhất, có nhiều chỗ ngang nhau thì lấy chỗ gặp trước. Cùng một
+chiều đường mà trong vòng 60 m có hai số khác nhau cho cùng loại xe thì giữ số được ghi nhiều ngày hơn, ngang nhau thì giữ số thấp
+hơn.
 
 Giờ nào không lấy được danh sách đó thì dùng lại danh sách gần nhất, tối đa 14 ngày. Có thêm hơn 1.000 biển mới mà lại nhiều hơn
 gấp ba lần số biển mới của lần trước thì cũng vậy, chờ có người xem rồi mới lấy, nhưng biển nào không còn trong danh sách mới thì

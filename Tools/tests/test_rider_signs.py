@@ -724,6 +724,29 @@ class PackTests(PackTestCase):
             "H attribution " + builder.ATTRIBUTION + builder.CAMERA_CREDIT
             + " " + CREDIT])
 
+    def test_a_road_closed_to_motorbikes_has_no_sign_for_them(self):
+        """Somebody on the lane beside it has written down the 60 of the main
+        road three times. The app has only the lane for them, so there both
+        numbers meet, and the one that came on more days holds."""
+        osm = small_map()
+        osm.road(3, [spot(-11, -300), spot(-11, 300)],
+                 {"highway": "primary", "maxspeed": "50"})
+        place = round(BEN_THANH[0] - 11 * NORTH * 1e5), BEN_THANH[1]
+        lines = line(kmh=60, reports=3), line(place, reports=5)
+        both = ["S 0 50 %d %d 90 1 5" % place,
+                "S 0 60 %d %d 90 1 3" % BEN_THANH]
+        for rides, signs in (("yes", both), ("no", both[:1])):
+            osm.ways[0][2]["motorcycle"] = rides
+            code, text = self.with_signs(*lines, osm=osm)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(self.lines("new.wnpack", "S "), signs, rides)
+        # A car may ride there, and where nothing else fits the map is wrong.
+        for more in ({"vehicle": "car"}, {"lat5": BEN_THANH[0] + 18}):
+            code, text = self.with_signs(line(kmh=60, reports=3, **more),
+                                         line(place, reports=5), osm=osm)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(len(self.lines("new.wnpack", "S ")), 2, more)
+
     def test_a_road_without_a_limit_comes_from_the_second_file(self):
         osm = small_map(limit=None)
         osm.ways = osm.ways[1:]     # as osmium leaves it out of the first one

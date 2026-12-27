@@ -38,7 +38,9 @@ Strangers have written what is in the list, so nothing is taken on trust:
     direction of the sign, give or take 40 degrees. Of several it belongs to the
     nearest one. An outer lane often lies only 10 m beside the main road, and
     the receiver is off by half of that. So a road that has the number of the
-    sign on the map already counts as 8 m nearer, as in the app.
+    sign on the map already counts as 8 m nearer, as in the app. And one that
+    is closed to motorbikes has a sign for them only where no other road fits:
+    the app does not know it when somebody rides one.
 
 Riders tap when they have passed a sign, up to some hundred metres behind it.
 So signs that say the same, on one road and in one direction, within 400 m and
@@ -479,11 +481,12 @@ def words_of(sign):
     return sign[0], sign[1], sign[5]
 
 
-def beside_a_road(signs, roads):
+def beside_a_road(signs, roads, no_motorbikes=lambda tags: False):
     """({sign: (lane, metres from its beginning)}, the Lanes) of the signs that
     stand beside one of the roads: each belongs to the nearest one that fits,
     see OTHER_ROAD_M. roads: (tags, positions), a position of None is not
-    known."""
+    known. no_motorbikes tells from the tags of a road that motorbikes may not
+    ride there."""
     waiting, alike = {}, collections.Counter()
     for sign in signs:
         alike[words_of(sign), sign[2] // PIECE, sign[3] // PIECE] += 1
@@ -501,6 +504,7 @@ def beside_a_road(signs, roads):
             continue
         direction = turn_signs.direction_of(tags)
         numbers = [tags.get(key) for key in SPEED_KEYS]
+        is_closed = no_motorbikes(tags)
         for part in known_parts(line):
             number = lanes.add(tags, part) if any(
                 (math.floor(lat * 1e5) // PIECE, math.floor(lon * 1e5) // PIECE)
@@ -525,6 +529,8 @@ def beside_a_road(signs, roads):
                         continue
                     if str(sign[1]) not in numbers:
                         beside += OTHER_ROAD_M
+                    if is_closed and sign[5] == VEHICLES["motorbike"]:
+                        beside += BESIDE_M
                     if sign not in nearest or beside < nearest[sign][0]:
                         if number is None:
                             number = lanes.add(tags, part)
@@ -745,13 +751,15 @@ def join_along(places, lanes):
     return sorted(found), lost
 
 
-def signs_for_pack(path, sources):
+def signs_for_pack(path, sources, no_motorbikes):
     """(what the S lines say, sorted, and a report about them). sources are the
-    files with the roads. Raises OSError or NotAList."""
+    files with the roads. no_motorbikes: see beside_a_road. Raises OSError or
+    NotAList."""
     with open(path, "rb") as handle:
         signs, left_out = read_list(handle.read())
     places, lanes = beside_a_road(signs, (road for source in sources
-                                          for road in roads_of(source)))
+                                          for road in roads_of(source)),
+                                  no_motorbikes)
     if len(places) < len(signs):
         left_out["beside no road that fits"] = len(signs) - len(places)
     found, lost = join_along(places, lanes)

@@ -3232,7 +3232,8 @@ def signs_of_riders(args, source):
         # How much lies around the signs would tell when one more has come.
         sources[1].read(is_quiet=True)
     try:
-        return rider_signs.signs_for_pack(args.signs, sources)
+        return rider_signs.signs_for_pack(args.signs, sources,
+                                          closed_to_motorbikes)
     except (OSError, rider_signs.NotAList) as error:
         raise BuildError("cannot use the signs %s: %s" % (args.signs, error))
 
