@@ -345,12 +345,14 @@ class AlongTests(unittest.TestCase):
         for signs, expected in (
                 (((0,), (100,), (200,)), (0, 1)),
                 (((0, days[3]), (100, days[2])), (0, 3)),
-                (((0, days[2]), (100, days[5])), (0, 5)),
-                # Nor does one of a single day move one of two, which would
-                # hold 390 m too early then.
+                (((0, days[2]), (100,)), (0, 2)),
+                # Nor do two evenings move what others have written down on
+                # five days, which would hold 390 m too early then.
                 (((0,), (390, days[5])), (1, 5)),
-                (((0,), (200, days[2]), (300, days[5])), (1, 5)),
-                (((0, days[2]), (100,)), (0, 2))):
+                (((0, days[2]), (390, days[5])), (1, 5)),
+                (((0,), (200, days[2]), (300, days[5])), (2, 5)),
+                # Of several with as many it is the one that is met first.
+                (((0,), (100, days[3]), (200, days[3])), (1, 3))):
             self.assertEqual(self.joined(*signs), [expected], signs)
         # How far they reach is counted from the first one all the same.
         self.assertEqual(self.joined((0,), (200, days[2]), (500,)),
