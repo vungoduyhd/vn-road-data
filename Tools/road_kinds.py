@@ -1461,7 +1461,7 @@ def file_text(lines, timestamp, cells=()):
             way, zone, cls, min(lats), min(lons), max(lats), max(lons), pack.polyline_encode(points))))
     ordered = sorted(records)
     head = ["WNROADS %d\n" % FORMAT, "H region Vietnam\n", "H generated %s\n" % timestamp, "H osm_timestamp %s\n" % timestamp,
-            "H attribution © OpenStreetMap contributors, ODbL 1.0\n", "H roads %d\n" % len(ordered)]
+            "H attribution © OpenStreetMap contributors, Overture Maps Foundation, ODbL 1.0\n", "H roads %d\n" % len(ordered)]
     return "".join(head + [record[3] for record in ordered] + town_lines(cells)), len(ordered)
 
 
