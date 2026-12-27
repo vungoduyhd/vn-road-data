@@ -634,9 +634,23 @@ def place_score(letters, roofs, place):
         score += SCORE_NO_ROOFS
     if letters[COMMUNE] == WARD:
         score += SCORE_WARD
-    if any(south <= place[0] <= north and west <= place[1] <= east for south, west, north, east in (CITY, HANOI)):
+    if inside(place, CITY) or inside(place, HANOI):
         score += SCORE_CITY
     return score
+
+
+def inside(place, box):
+    south, west, north, east = box
+    return south <= place[0] <= north and west <= place[1] <= east
+
+
+def has_lanes_with_signs(place, divided):
+    """True for a road with a median around Ho Chi Minh City: there the motorbikes have signs of their own.
+
+    Of nine such roads the numbers for the lane of the motorbikes have been published (QL.1, QL.13, QL.22, Rừng Sác, Nguyễn Văn Linh, Võ Văn
+    Kiệt ...): 50 or 60 on each of them, also between fields and where the cars have 80. The map only knows the number of the cars.
+    """
+    return bool(divided) and inside(place, CITY)
 
 
 def share_of(letter):
@@ -682,7 +696,7 @@ def scores_along(road, centres):
             end - start, whole + place_score(letters, roofs if len(roofs) == len(base.ROOFS) else "", place) if known else 0.0,
             SCORE_BENDS * min(1.0, bends[index] / 90.0),
             OUTSIDE_FROM + (OUTSIDE_MEDIAN if divided else 0.0) + (OUTSIDE_WARD if ward else 0.0),
-            bridge and bool(divided) or centres.near(place),
+            bridge and bool(divided) or has_lanes_with_signs(place, divided) or centres.near(place),
             # On two way roads only the national ones: on the others the sign says 60 or 50 to a car as often as 80.
             road.base_class in ((1, 2) if divided else (1,)) and not (ward or street or bridge),
             SAID if road.flags & base.F_URBAN else SCORE_RURAL if road.flags & base.F_RURAL else 0.0))
@@ -974,8 +988,8 @@ def follow_own_signs(roads):
 
     On roads with a median they are right on nine kilometres in ten where the law would have said another number (each posted way
     judged by the others of its name). A number above the one of the law is not taken over on two way roads: around Ho Chi Minh City
-    it is right on two in three, and for a car it is mostly 60, which the law does not know there. Posted roads keep what the law
-    says of them, so that they still show how good it is.
+    it is right on two in three, and for a car it is mostly 60, which the law does not know there. Nor is it on the roads with signs
+    for each lane, see has_lanes_with_signs. Posted roads keep what the law says of them, so that they still show how good it is.
     """
     named = {}
     for index, road in enumerate(roads):
@@ -1008,7 +1022,7 @@ def follow_own_signs(roads):
             road.zones = [(0.0, road.length, LIKELY_BUILT_UP)]
         elif number <= (60 if median else 50):
             road.zones = [(start, end, LIKELY_BUILT_UP if zone >= OUTSIDE else zone) for start, end, zone in road.zones]
-        elif median:
+        elif median and not has_lanes_with_signs(road.place(road.length / 2.0), median):
             road.zones = [(start, end, zone if zone == OUTSIDE else LIKELY_OUTSIDE) for start, end, zone in road.zones]
 
 

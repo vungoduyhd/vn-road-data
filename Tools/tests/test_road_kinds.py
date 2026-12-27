@@ -440,6 +440,10 @@ class Zones(unittest.TestCase):
         for lanes, expected in ((0, 3), (2, 0)):
             self.assertEqual(self.zone_of(cls=TERTIARY, lanes=lanes, oneway=1 if lanes else 0, name="Đường Liên Xã", land=lanes_around), [expected])
 
+    def test_a_road_with_a_median_around_the_city_is_not_called_outside(self):
+        for lanes, expected in ((0, 2), (3, 0)):
+            self.assertEqual(self.zone_of(north=0, cls=TRUNK, lanes=lanes, oneway=1 if lanes else 0, name="Quốc lộ 13"), [expected])
+
     def test_a_small_road_full_of_bends_is_not_called_outside(self):
         # The signs in the mountains say 50. But bends are no town: it is never certain.
         zigzag = [(50 * i, FAR + (40 if i % 2 else 0)) for i in range(101)]
@@ -508,16 +512,16 @@ class Zones(unittest.TestCase):
 
 class SignsOfTheSameRoad(unittest.TestCase):
 
-    def kind(self, posted, town=True, first=0, metres=2000, other=0, name="Nguyễn Văn Linh", lanes=2, own=0):
+    def kind(self, posted, town=True, first=0, metres=2000, other=0, name="Nguyễn Văn Linh", lanes=2, own=0, north=FAR):
         """The kind of a kilometre without a sign on a road whose signs stand from first on."""
         area = Map()
         if town:
             area.town(-1000, 20000, -1500, FAR + 1500)
         more = dict(oneway=1 if lanes else 0, lanes=lanes)
-        road = area.road(line(0, 1000, north=FAR), name="Nguyễn Văn Linh", speed=own, **more)
-        area.road(line(1000 + first, 1000 + first + metres, north=FAR), name=name, speed=posted, **more)
+        road = area.road(line(0, 1000, north=north), name="Nguyễn Văn Linh", speed=own, **more)
+        area.road(line(1000 + first, 1000 + first + metres, north=north), name=name, speed=posted, **more)
         if other:
-            area.road(line(1000 + first + metres, 2000 + first + metres, north=FAR), name=name, speed=other, **more)
+            area.road(line(1000 + first + metres, 2000 + first + metres, north=north), name=name, speed=other, **more)
         area.work()
         return area.kinds_of(road)
 
@@ -535,6 +539,11 @@ class SignsOfTheSameRoad(unittest.TestCase):
     def test_on_a_two_way_road_only_the_lower_number(self):
         self.assertEqual(self.kind(50, False, lanes=0), [(0, 0)])
         self.assertEqual(self.kind(80, True, lanes=0), [(0, 1)])
+
+    def test_around_the_city_the_sign_for_the_cars_is_none_for_the_motorbikes(self):
+        # They have a lane and a number of their own there, and the map only has the one of the cars.
+        for posted, expected in ((80, (2, 1)), (60, (2, 1)), (50, (1, 0))):
+            self.assertEqual(self.kind(posted, north=0), [expected], posted)
 
     def test_a_posted_road_keeps_the_kind_by_the_law(self):
         # Or nobody could see any more how good the law is.
