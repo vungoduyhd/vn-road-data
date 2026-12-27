@@ -418,15 +418,15 @@ class Sides(unittest.TestCase):
 
     def test_every_instruction_has_one_point_more_than_it_says(self):
         line = side.Line([at(east, 0) for east in (0, 100, 200, 300, 400, 500, 600)])
-        told = [{"sign": 0, "interval": [0, 1], "distance": 200.0}, {"sign": 2, "interval": [1, 1], "distance": 100.0},
-                {"sign": -2, "interval": [1, 3], "distance": 300.0}, {"sign": 4, "interval": [3, 3], "distance": 0.0}]
+        told = [{"sign": 0, "interval": [0, 1], "distance": 185.0}, {"sign": 2, "interval": [1, 1], "distance": 100.0},
+                {"sign": -2, "interval": [1, 3], "distance": 315.0}, {"sign": 4, "interval": [3, 3], "distance": 0.0}]
         self.assertEqual([int(round(metre)) for metre in side.begins_of(line, told)], [0, 200, 300, 600])
-        by_the_book = [{"sign": 0, "interval": [0, 2], "distance": 200.0}, {"sign": 2, "interval": [2, 6], "distance": 400.0},
+        by_the_book = [{"sign": 0, "interval": [0, 2], "distance": 185.0}, {"sign": 2, "interval": [2, 6], "distance": 415.0},
                        {"sign": 4, "interval": [6, 6], "distance": 0.0}]
         self.assertEqual([int(round(metre)) for metre in side.begins_of(line, by_the_book)], [0, 200, 600])
         for item in told:
             item["interval"] = [0, 0]
-        self.assertEqual([int(round(metre)) for metre in side.begins_of(line, told)], [0, 200, 300, 600])
+        self.assertEqual([int(round(metre)) for metre in side.begins_of(line, told)], [0, 185, 285, 600])
         self.assertEqual(side.begins_of(line, told[:2]), [])
 
 
