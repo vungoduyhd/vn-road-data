@@ -174,7 +174,8 @@ class Medians(unittest.TestCase):
         self.assertEqual(self.pair(50, "Song Hành Quốc Lộ 50", "Song Hành Quốc Lộ 50", lanes=1), ([(1, 1)], [(1, 1)]))
 
     def test_the_two_banks_of_a_canal_are_no_sides_of_a_road(self):
-        for name, gap, expected in (("Đường Kênh Tân Hóa", 28, 1), ("Kênh Nước Đen", 26, 1), ("Đường Kênh Tân Hóa", 12, 2), ("Cầu Kênh Tẻ", 28, 2), ("Cộng Hòa", 28, 2)):
+        for name, gap, expected in (("Đường Kênh Tân Hóa", 28, 1), ("Kênh Nước Đen", 26, 1), ("Đường Kênh Tân Hóa", 12, 2), ("Cầu Kênh Tẻ", 28, 2), ("Cộng Hòa", 28, 2),
+                                    ("Đường tránh Thành phố Rạch Giá", 28, 2)):
             for lanes in (0, 1):
                 self.assertEqual(self.pair(gap, name, name, lanes=lanes), ([(expected, 1)], [(expected, 1)]), (name, gap, lanes))
 
@@ -508,6 +509,47 @@ class Zones(unittest.TestCase):
         road = area.road(line(0, 5000, north=FAR), cls=TERTIARY, name="Đường Liên Xã")
         area.work()
         self.assertEqual(area.kinds_of(road), [(0, 0)])
+
+
+class BothSidesOfARoad(unittest.TestCase):
+
+    def sides(self, town, name="Võ Văn Kiệt", second="Võ Văn Kiệt", ends=8000, flags=0):
+        """The two sides of a road of eight kilometres. Houses stand only beside the northern one, and that one is drawn up to ends."""
+        area = Map()
+        if town:
+            area.towns.append((at(town[0], FAR + 15), at(town[1], FAR + 1500)))
+        south = area.road(line(0, 8000, north=FAR), oneway=1, lanes=2, name=name, ref="QL80")
+        north = area.road(line(ends, 0, north=FAR + 30), oneway=1, lanes=2, flags=flags, name=second, ref="QL80" if second == name else "")
+        area.work()
+        return south, north
+
+    def test_one_side_is_not_outside_where_the_other_one_is_not(self):
+        south, north = self.sides((0, 8000))
+        self.assertEqual([run[2] for run in north.zones], [1])
+        self.assertEqual([run[2] for run in south.zones], [0])
+        for road in self.sides(None):
+            self.assertTrue(all(run[2] >= 2 for run in road.zones), road.zones)
+
+    def test_only_where_the_other_one_is_not(self):
+        south, north = self.sides((-1000, 4000))
+        self.assertEqual([run[2] >= 2 for run in south.zones], [False, True])
+        border = [run[0] for run in south.zones if run[2] >= 2][0]
+        self.assertAlmostEqual(border, 8000 - [run[1] for run in north.zones if run[2] >= 2][-1], delta=110)
+
+    def test_what_is_left_outside_has_to_last(self):
+        # Where the other side is not drawn nobody contradicts, but nobody wants to see the higher number for 500 m only.
+        for ends, expected in ((7500, [False]), (6000, [False, True])):
+            south, north = self.sides((0, 8000), ends=ends)
+            self.assertEqual([run[2] >= 2 for run in south.zones], expected, ends)
+
+    def test_a_road_of_another_name_is_no_side_of_it(self):
+        south, north = self.sides((0, 8000), second="Phạm Hùng")
+        self.assertTrue(all(run[2] >= 2 for run in south.zones), south.zones)
+
+    def test_an_expressway_on_the_other_side_says_nothing(self):
+        south, north = self.sides((0, 8000), flags=base.F_EXPRESSWAY)
+        self.assertEqual(north.zones, [])
+        self.assertTrue(all(run[2] >= 2 for run in south.zones), south.zones)
 
 
 class SignsOfTheSameRoad(unittest.TestCase):

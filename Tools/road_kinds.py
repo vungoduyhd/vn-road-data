@@ -25,7 +25,8 @@ How the kind is found
    The file tells apart what is certain and what is only the better guess.
 4. Pieces of one road are put in a row (strokes). What lasts only a moment there
    takes the kind of its neighbours: tags change at every crossing, the number
-   for the rider does not.
+   for the rider does not. The two sides of a road agree about the place they lie in, see
+   agree_with_the_other_side.
 5. Where the signs on the rest of the road close by agree about another number,
    that is the better guess, see follow_own_signs.
 6. The small streets have no line. A map of small cells says where the towns are,
@@ -133,7 +134,7 @@ def name_key(name):
 
 # The road for the people beside an expressway. One runs on each side of it, but the two are no sides of one road.
 _FRONTAGE = re.compile(r"\b(gom|song hanh|dan sinh)\b")
-_CANAL = re.compile(r"^(?!cau\b).*\b(kenh|rach|muong)\b")
+_CANAL = re.compile(r"^(?!cau\b)(?!.*\brach (gia|gam|mieu|soi)\b).*\b(kenh|rach|muong)\b")      # but Rạch Giá is a town
 
 
 def is_street_name(name):
@@ -296,8 +297,8 @@ class Lines(object):
                     yield item
 
 
-def has_partner(road, own, metre, lines, roads):
-    """True when the other side of the road runs on the left hand of this place."""
+def partners(road, own, metre, lines, roads):
+    """The lines that are the other side of the road on the left hand of this place: (metres to it, index, from, to, share of the way between)."""
     lat, lon = road.place(metre)
     dx, dy = road.direction(metre)
     shrink = math.cos(math.radians(lat * 1e-5)) * M
@@ -323,8 +324,22 @@ def has_partner(road, own, metre, lines, roads):
             continue
         if left > CANAL_M and _CANAL.search(road.key):
             continue
-        return True
-    return False
+        yield left, index, a, b, share
+
+
+def has_partner(road, own, metre, lines, roads):
+    return next(partners(road, own, metre, lines, roads), None) is not None
+
+
+def other_side(road, own, metre, lines, roads):
+    """(index, metres from its start) of the other side of the road at this place, the nearest one, or None."""
+    nearest = min(partners(road, own, metre, lines, roads), default=None)
+    if nearest is None:
+        return None
+    _, index, a, b, share = nearest
+    other = roads[index]
+    first = next(i for i in range(len(other.points) - 1) if other.points[i] == a and other.points[i + 1] == b)
+    return index, other.at[first] + min(1.0, max(0.0, share)) * (other.at[first + 1] - other.at[first])
 
 
 def lies_between(road, metre, lines, roads):
@@ -974,6 +989,50 @@ def mark_zones(strokes, roads, centres):
             roads[index].zones = own
 
 
+def agree_with_the_other_side(strokes, roads):
+    """The two sides of a road lie in one place: where one of them is not outside the other one is not either.
+
+    Each side has surroundings and a row of zones of its own, and near the border the two came to different ends on 180 kilometres. Of
+    such places with a sign hardly three kilometres in five have the number of outside, too few for a guess. What is left of a stretch
+    outside has to last as long as any other zone.
+    """
+    lines = Lines(roads)
+    found = {}
+    for stroke in strokes:
+        if not any(roads[index].oneway and roads[index].cls in (1, 2, 3, 4) and any(run[2] >= OUTSIDE for run in roads[index].zones)
+                   for index, _ in stroke):
+            continue
+        parts = []                       # [size, zone, 1 where the other side has just lowered it]
+        for index, turned in stroke:
+            road = roads[index]
+            own = []
+            for start, end in base.stretches(road.length, base.SAMPLE_M):
+                metre = (start + end) / 2.0
+                zone, lowered = value_at(road.zones, metre), 0
+                if zone >= OUTSIDE and road.oneway and value_at(road.median, metre):
+                    other = other_side(road, index, metre, lines, roads)
+                    # An expressway or a ramp has no zone here.
+                    if other and roads[other[0]].zones and value_at(roads[other[0]].zones, other[1]) < OUTSIDE:
+                        zone, lowered = LIKELY_BUILT_UP, 1
+                own.append([end - start, zone, lowered])
+            parts.extend(reversed(own) if turned else own)
+        if not any(part[2] for part in parts):
+            continue
+        first = 0
+        while first < len(parts):
+            last = first
+            while last < len(parts) and (parts[last][1] >= OUTSIDE) == (parts[first][1] >= OUTSIDE):
+                last += 1
+            if (parts[first][1] >= OUTSIDE and sum(part[0] for part in parts[first:last]) < ZONE_MIN_M
+                    and (first and parts[first - 1][2] or last < len(parts) and parts[last][2])):
+                for part in parts[first:last]:
+                    part[1] = LIKELY_BUILT_UP
+            first = last
+        found.update(lay_on(stroke, roads, merge_runs([[size, zone, 1] for size, zone, _ in parts])))
+    for index, own in found.items():
+        roads[index].zones = own
+
+
 # --------------------------------------------------------------------------
 # The signs on other pieces of the same road
 # --------------------------------------------------------------------------
@@ -1478,6 +1537,7 @@ def work_out(country, note=lambda text: None, reported=()):
     note("%d strokes" % len(strokes))
     smooth_medians(strokes, roads)
     mark_zones(strokes, roads, Centres(country.places))
+    agree_with_the_other_side(strokes, roads)
     note("zones")
     follow_own_signs(roads, reported)
     follow_the_road(roads)
