@@ -35,7 +35,10 @@ Strangers have written what is in the list, so nothing is taken on trust:
     somebody has taken that back, or it was wrong. It must not stay because
     somebody else sends a heap of signs.
   * A sign has to stand within 25 m of a road on which one may ride in the
-    direction of the sign, give or take 40 degrees.
+    direction of the sign, give or take 40 degrees. Of several it belongs to the
+    nearest one. An outer lane often lies only 10 m beside the main road, and
+    the receiver is off by half of that. So a road that has the number of the
+    sign on the map already counts as 8 m nearer, as in the app.
 
 Riders tap when they have passed a sign, up to some hundred metres behind it.
 So signs that say the same, on one road and in one direction, within 400 m and
@@ -102,6 +105,9 @@ LONGEST_S = 8                    # so an attempt ends within 15 seconds
 
 BESIDE_M = 25.0
 FITS_DEGREES = 40.0
+OTHER_ROAD_M = 8.0               # so much nearer has to be a road without the
+                                 # number of the sign, as in SeenSign.swift
+SPEED_KEYS = ("maxspeed", "maxspeed:motorcar", "maxspeed:motorcycle")
 CELL = 100                       # 1e-5 degrees, about 110 m
 PIECE = 500                      # the pieces of the map around the signs
 AROUND = 400                     # they reach at least so far, about 440 m
@@ -475,8 +481,9 @@ def words_of(sign):
 
 def beside_a_road(signs, roads):
     """({sign: (lane, metres from its beginning)}, the Lanes) of the signs that
-    stand beside one of the roads: each belongs to the nearest one that fits.
-    roads: (tags, positions), a position of None is not known."""
+    stand beside one of the roads: each belongs to the nearest one that fits,
+    see OTHER_ROAD_M. roads: (tags, positions), a position of None is not
+    known."""
     waiting, alike = {}, collections.Counter()
     for sign in signs:
         alike[words_of(sign), sign[2] // PIECE, sign[3] // PIECE] += 1
@@ -493,6 +500,7 @@ def beside_a_road(signs, roads):
         if tags.get("highway") not in ROADS:
             continue
         direction = turn_signs.direction_of(tags)
+        numbers = [tags.get(key) for key in SPEED_KEYS]
         for part in known_parts(line):
             number = lanes.add(tags, part) if any(
                 (math.floor(lat * 1e5) // PIECE, math.floor(lon * 1e5) // PIECE)
@@ -513,8 +521,11 @@ def beside_a_road(signs, roads):
                         continue
                     beside, share = metres_beside(
                         (sign[2] / 1e5, sign[3] / 1e5), start, end)
-                    if beside <= BESIDE_M and (sign not in nearest or
-                                               beside < nearest[sign][0]):
+                    if beside > BESIDE_M:
+                        continue
+                    if str(sign[1]) not in numbers:
+                        beside += OTHER_ROAD_M
+                    if sign not in nearest or beside < nearest[sign][0]:
                         if number is None:
                             number = lanes.add(tags, part)
                         nearest[sign] = beside, (number, step), index, share

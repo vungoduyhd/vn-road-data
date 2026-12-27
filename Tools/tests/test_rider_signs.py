@@ -576,6 +576,27 @@ class AlongTests(unittest.TestCase):
             self.assertEqual(self.joined(((5, 0),), ((9, 100),), ((6, 200),),
                                          roads=roads), [(0, 1), (1, 1)])
 
+    def test_a_road_that_has_the_number_already_is_the_likelier_one(self):
+        """An outer lane with 50 runs 11 m beside the main road with 60, and
+        the receiver of a rider on one of them is off by some metres."""
+        roads = self.ROAD, ((-11, -1000), (-11, 1000))
+        for key in ("maxspeed", "maxspeed:motorcar", "maxspeed:motorcycle"):
+            tags = {key: "60"}, {"maxspeed": "50"}
+            for kmh, own, place, is_there in (
+                    (60, 0, -8, True), (60, 0, -10, False),
+                    (50, -11, -3, True), (50, -11, -1, False),
+                    # Neither of them has this one.
+                    (40, 0, -8, False), (40, 0, -5, True)):
+                more = {"kmh": kmh}
+                self.assertEqual(
+                    self.joined(((own, 0), more), ((place, 100), more),
+                                roads=roads, tags=tags),
+                    [(0, 1)] if is_there else [(0, 1), (1, 1)],
+                    (key, kmh, place))
+        # It still may stand 25 m beside a road with another number.
+        self.assertEqual(self.joined(((24, 0), {"kmh": 40}), roads=roads,
+                                     tags=tags), [(0, 1)])
+
     def test_a_circle(self):
         """It has no beginning, and nobody runs around in it forever."""
         circle = [(60 - 60 * math.cos(math.radians(turn)),
