@@ -81,6 +81,12 @@ VEHICLES = {"all": 0, "motorbike": 1, "car": 2}
 LIMITS = range(20, 121, 10)
 AREA_E5 = (830000, 10210000, 2350000, 10960000)  # south, west, north, east
 MOST_REPORTS = 999999
+MOST_SHOWN = 2                   # so many days the app hears of at most. From
+                                 # three on it takes a number for certain, above
+                                 # that of the map, and one person with three
+                                 # evenings could bring that about. So all that
+                                 # riders send is a guess for the others, until
+                                 # the owner has seen for a while what comes in.
 # Behind the credit of the pack when signs of riders are in it. The app shows
 # this text. In English: users of NaviTap have written down some of the signs.
 CREDIT = (" M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
@@ -765,6 +771,8 @@ def signs_for_pack(path, sources, no_motorbikes):
     found, lost = join_along(places, lanes)
     if lost:
         left_out["another number holds at its place"] = lost
+    # Behind the choice between two of them, which goes by the real number.
+    found = [(*sign[:6], min(sign[6], MOST_SHOWN)) for sign in found]
     return found, {
         "written": about(len(found)),
         "joined_with_another": about(len(places) - lost - len(found)),

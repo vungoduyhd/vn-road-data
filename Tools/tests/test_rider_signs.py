@@ -676,7 +676,8 @@ class PackTests(PackTestCase):
             line(kmh="x"))
         self.assertEqual(code, 0, text)
         signs = ["S 0 50 1077250 10669800 90 1 1",
-                 "S 1 0 1077250 10669800 270 0 3"]
+                 # Three days would make it certain, see MOST_SHOWN.
+                 "S 1 0 1077250 10669800 270 0 2"]
         without = self.read("without.wnpack").decode("utf-8").split("\n")
         credit = without[4]
         self.assertEqual(
@@ -733,8 +734,8 @@ class PackTests(PackTestCase):
                  {"highway": "primary", "maxspeed": "50"})
         place = round(BEN_THANH[0] - 11 * NORTH * 1e5), BEN_THANH[1]
         lines = line(kmh=60, reports=3), line(place, reports=5)
-        both = ["S 0 50 %d %d 90 1 5" % place,
-                "S 0 60 %d %d 90 1 3" % BEN_THANH]
+        both = ["S 0 50 %d %d 90 1 2" % place,
+                "S 0 60 %d %d 90 1 2" % BEN_THANH]
         for rides, signs in (("yes", both), ("no", both[:1])):
             osm.ways[0][2]["motorcycle"] = rides
             code, text = self.with_signs(*lines, osm=osm)

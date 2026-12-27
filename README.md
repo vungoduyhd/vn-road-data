@@ -96,5 +96,6 @@ For information only: the signs on the road always count. Data © OpenStreetMap 
 
 Speed limit signs, and the signs where a built up area begins or ends, that riders of the app NaviTap have written down are in it,
 too (the S lines): only from riders who have said yes to that, without a name, a day or a time, or anything else that tells who it
-was. Their list changes once a week: at midnight before Monday in Vietnam it takes in what was sent up to the Saturday before. They
-are published under the same licence as the rest.
+was. Their list changes once a week: at midnight before Monday in Vietnam it takes in what was sent up to the Saturday before. For now
+every one of them is written as seen on two days at most, however often it came, so the app shows them as estimates and never above a
+number of the map. They are published under the same licence as the rest.
