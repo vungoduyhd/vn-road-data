@@ -13,19 +13,22 @@ hands out a list of them, plain text with tabs between the fields:
 kind is limit, town (a built up area begins) or townEnd, kmh the number on the
 sign, 0 for the other two. vehicle tells for whom riders have read a limit,
 motorbike or car. The other two count for all. reports is the number of days on
-which somebody has sent this sign, and it is in the list from the next day on.
-There is no name and no day in it. But all signs of a day come in together, so
-whoever keeps the packs of two days sees which ones are new, and where few
-riders share, that is the way of one of them on the day before. This makes the
-S lines of the pack out of it, which the head of build_vn_pack.py describes.
+which somebody has sent this sign.
+
+The server makes this list once a week, at midnight before Monday in Vietnam,
+out of all that had come by the end of the Saturday before. So nothing comes in
+before its owner had a morning to look at it. What they erase goes at once.
+There is no name and no day in the list. Whoever keeps the packs of two weeks
+sees which signs are new, but not on which day of the week somebody has passed
+them. This makes the S lines of the pack out of it, which the head of
+build_vn_pack.py describes.
 
 Strangers have written what is in the list, so nothing is taken on trust:
   * A line with a wrong field is left out, the others count.
   * What is no list at all (a page that says sorry, for example), or has over
-    20,000 lines, is not taken. The list of the hour before stays then, for up
-    to 14 days.
-  * The same goes for a list with more than 1,000 signs that were not in the last
-    one, when these are more than three times as many as were new the time
+    20,000 lines, is not taken. The last one stays then, for up to 14 days.
+  * The same goes for a list with more than 1,000 signs that were not in the
+    last one, when these are more than three times as many as were new the time
     before: somebody has to look at it first. The log tells what they can do
     then. So an app that sells well may bring more and more of them.
   * While such a list waits, the last one loses what is not in it any more:
@@ -48,8 +51,8 @@ on one road here as well, in one direction and within 60 m, the one that came on
 more days stays, and with as many the lower one.
 
 The log of the job is public. It says roughly how many signs were left out and
-why, but never where one of them stands. The exact numbers would tell the hour
-in which one came, see about(). In an hour in which nothing else is new the size
+why, but never where one of them stands. The exact numbers would tell when one
+has come or gone, see about(). In an hour in which nothing else is new the size
 of the changes in the log still does.
 
 Python 3.12, standard library only.
@@ -306,10 +309,10 @@ def not_among(known, signs):
         for other in near.get((words_of(sign),) + cell, ()))]
 
 
-def week_of(moment):
-    """The number of the week in Vietnam, which begins on Monday. The clock of
-    the computers began on a Thursday."""
-    return (moment + VIETNAM_S + 3 * DAY_S) // WEEK_S
+def monday_of(moment):
+    """When the week of this moment began in Vietnam. The clock of the computers
+    began on a Thursday."""
+    return int(moment) - (int(moment) + VIETNAM_S + 3 * DAY_S) % WEEK_S
 
 
 def look_for_a_flood(new, last):
@@ -317,14 +320,16 @@ def look_for_a_flood(new, last):
     look at them."""
     if new <= max(MOST_NEW, MOST_GROWTH * last.new):
         return
-    # The last list has all signs that had come up to the day before it.
+    # The last list was made on a Monday and has all that had come up to the
+    # Saturday before. So what is new has come from the Sunday between them on.
+    sunday = monday_of(last.fetched - OLD_S) - DAY_S
     raise NotAList(
         "it has %s signs that were not in the last one, more than %d times as "
         "many as were new in that. When they are real, start this workflow by "
         "hand with accept_loss. When somebody has sent nonsense, start the "
-        "workflow erase_sign of the server with the day on which it came, %s or "
-        "a later one" % (about(MOST_NEW), MOST_GROWTH, time.strftime(
-            "%Y-%m-%d", time.gmtime(last.fetched - OLD_S + VIETNAM_S))))
+        "workflow erase_sign of the server with each day on which it came, %s "
+        "or later" % (about(MOST_NEW), MOST_GROWTH, time.strftime(
+            "%Y-%m-%d", time.gmtime(sunday + VIETNAM_S))))
 
 
 def newest_list(folder, address, now, say, any_number=False):
@@ -359,7 +364,7 @@ def newest_list(folder, address, now, say, any_number=False):
         if not known:
             # How many of them would have been new nobody can say.
             new = min(new, MOST_NEW)
-        elif not new or week_of(known[0].since) == week_of(now):
+        elif not new or monday_of(known[0].since) == monday_of(now):
             # The list of this week was there an hour ago as well. When the
             # owner erases something in between, a sign may be new after that.
             new, since = known[0].new + new, known[0].since

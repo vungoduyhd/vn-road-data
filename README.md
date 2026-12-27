@@ -12,9 +12,10 @@ liệu và công cụ tạo ra dữ liệu đó:
 - **Biển cấm rẽ trái, rẽ phải, đi thẳng, quay đầu** và biển chỉ cho đi một hướng, khoảng 3.400 biển. Biển nào cũng ghi rõ cấm
   xe gì, cấm giờ nào. Hơn một nửa không cấm xe máy.
 - **Biển tốc độ, biển bắt đầu và hết khu đông dân cư do người dùng ứng dụng NaviTap ghi lại.** Đi ngang tấm biển thì họ bấm chọn
-  đúng con số trên biển. Chỉ biển của người đã đồng ý góp mới có ở đây, và biển ghi hôm nay thì ngày mai mới có. Mỗi biển có vị
-  trí, hướng đi, con số, ghi cho xe máy hay ô tô và đã được gửi về trong mấy ngày khác nhau. Không có tên, không có ngày giờ,
-  không có gì cho biết ai đã ghi.
+  đúng con số trên biển. Chỉ biển của người đã đồng ý góp mới có ở đây. Mỗi biển có vị trí, hướng đi, con số, ghi cho xe máy hay
+  ô tô và đã được gửi về trong mấy ngày khác nhau. Không có tên, không có ngày giờ, không có gì cho biết ai đã ghi. Danh sách này
+  mỗi tuần làm mới một lần, vào 0 giờ thứ Hai, gồm các biển gửi về tới hết thứ Bảy trước đó, nên có biển phải hơn một tuần sau
+  mới thấy ở đây. Làm mới theo tuần thì không ai so các bản với nhau mà biết được người ghi đi qua đó ngày nào.
 - **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
   `Tools/cameras/sources.tsv`.
 
@@ -44,13 +45,15 @@ OpenStreetMap. Khi công cụ được sửa để lấy thêm loại dữ liệ
 với tệp đang đăng: số điểm, số đoạn đường, số biển cấm rẽ, hoặc riêng một loại nào trong đó mà giảm quá 25% thì không đăng. Bước
 nào không đạt thì giữ nguyên tệp đang đăng, giờ sau làm lại.
 
-Danh sách biển do người dùng NaviTap ghi cũng được lấy lại mỗi giờ. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không
-đúng hướng của con đường thì bỏ. Người ta thường bấm khi đã đi qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà
-ghi cùng một số thì gộp thành một biển, đặt ở chỗ được ghi nhiều ngày nhất, có nhiều chỗ ngang nhau thì lấy chỗ gặp trước. Cùng
-một chiều đường mà trong vòng 60 m có hai số khác nhau cho cùng loại xe thì giữ số được ghi nhiều ngày hơn, ngang nhau thì giữ số
-thấp hơn. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất, tối đa 14 ngày. Có thêm hơn 1.000 biển mới mà lại
-nhiều hơn gấp ba lần số biển mới của lần trước thì cũng vậy, chờ có người xem rồi mới lấy, nhưng biển nào không còn trong danh
-sách mới thì vẫn bỏ ngay.
+Danh sách biển do người dùng NaviTap ghi mỗi tuần mới có bản mới, nhưng giờ nào cũng lấy lại, vì biển sai đã bị xóa thì phải mất
+ngay. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không đúng hướng của con đường thì bỏ. Người ta thường bấm khi đã đi
+qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà ghi cùng một số thì gộp thành một biển, đặt ở chỗ được ghi nhiều
+ngày nhất, có nhiều chỗ ngang nhau thì lấy chỗ gặp trước. Cùng một chiều đường mà trong vòng 60 m có hai số khác nhau cho cùng
+loại xe thì giữ số được ghi nhiều ngày hơn, ngang nhau thì giữ số thấp hơn.
+
+Giờ nào không lấy được danh sách đó thì dùng lại danh sách gần nhất, tối đa 14 ngày. Có thêm hơn 1.000 biển mới mà lại nhiều hơn
+gấp ba lần số biển mới của lần trước thì cũng vậy, chờ có người xem rồi mới lấy, nhưng biển nào không còn trong danh sách mới thì
+vẫn bỏ ngay.
 
 GitHub hay bỏ qua lịch hẹn giờ, nên mỗi lượt tự gọi lượt sau: xong việc thì chờ 55 phút rồi mở lượt mới, một giờ sau nữa thì kiểm
 tra xem lượt đó còn chạy không. Thời gian chờ là "wait timer" của môi trường `next-hour` (Settings, Environments). Ai chép kho này
@@ -91,4 +94,5 @@ For information only: the signs on the road always count. Data © OpenStreetMap 
 
 Speed limit signs, and the signs where a built up area begins or ends, that riders of the app NaviTap have written down are in it,
 too (the S lines): only from riders who have said yes to that, without a name, a day or a time, or anything else that tells who it
-was. A sign appears on the day after somebody has sent it. They are published under the same licence as the rest.
+was. Their list changes once a week: at midnight before Monday in Vietnam it takes in what was sent up to the Saturday before. They
+are published under the same licence as the rest.

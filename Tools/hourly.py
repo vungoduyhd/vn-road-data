@@ -26,8 +26,9 @@ One run does this:
    at least 200, compared with the published one. When such a loss is real, one
    run by hand with --accept-loss publishes it all the same.
    The signs that riders have written down come from the server at --signs, see
-   rider_signs.py. They may come and go: whatever happens to that server or to
-   its list, the rest of the pack is published. DIR/signs.tsv holds the last
+   rider_signs.py. Its list is a new one every Monday, and in between only what
+   was wrong leaves it. They may come and go: whatever happens to that server or
+   to its list, the rest of the pack is published. DIR/signs.tsv holds the last
    good list, which stands in for up to 14 days. A list with over 1,000 new
    signs, when that is over three times as many as the last one had, waits for a
    run by hand with --accept-loss, or until the server has erased what is

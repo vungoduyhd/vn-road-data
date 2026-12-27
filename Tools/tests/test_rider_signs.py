@@ -1056,15 +1056,16 @@ class ServerTests(HourTestCase):
         self.hand_out(*few, *more)
         for hour in (1, 2):
             self.assertEqual(len(self.run_at(hour)), 300)
-            # The one of the first hour came at 10:11 in Vietnam.
+            # The first hour is on a Friday. Its list has what came up to the
+            # Saturday before.
             self.assertIn(
                 "::warning::the signs of riders are the ones of 2026-12-25T03:"
                 "11:40Z: it has 1000 or more signs that were not in the last "
                 "one, more than 3 times as many as were new in that. When they "
                 "are real, start this workflow by hand with accept_loss. When "
                 "somebody has sent nonsense, start the workflow erase_sign of "
-                "the server with the day on which it came, 2026-12-25 or a "
-                "later one\n", self.text)
+                "the server with each day on which it came, 2026-12-20 or "
+                "later\n", self.text)
         # Somebody may start a run by hand for another reason.
         self.assertEqual(len(self.run_at(2, by="hand")), 300)
         self.hand_out(*few, *more[1:])
@@ -1103,8 +1104,8 @@ class ServerTests(HourTestCase):
         few, heap = many(400), many(1704)[500:]
         self.list_at(MONDAY, *few, line(HOAN_KIEM))
         for days in (7, 14):
-            self.assertEqual(self.list_at(MONDAY + days * 86400, *few, *heap)[0],
-                             400)
+            self.assertEqual(self.list_at(MONDAY + days * 86400, *few,
+                                          *heap)[0], 400)
         self.assertEqual(self.list_at(MONDAY + 14 * 86400 + 1, *few, *heap)[0],
                          0)
         # It also still says how many were new in it: 401.
@@ -1171,40 +1172,40 @@ class ServerTests(HourTestCase):
         self.assertEqual(self.list_at(MONDAY + WEEK, *long, *more[1:]),
                          (7000, ""))
 
-    def test_the_day_of_the_nonsense_is_the_one_in_vietnam(self):
-        """What came on a day is in the list from midnight there. The last good
-        list says on which day it began, also many hours later."""
-        lines, evening = many(1100), 1798131000     # 2026-12-24T16:50Z
-        self.assertEqual(self.list_at(evening, *lines[:9])[0], 9)
-        for hour in (1, 30):
-            count, said = self.list_at(evening + hour * HOUR, *lines)
-            self.assertEqual(count, 9)
-            self.assertIn("came, 2026-12-24 or a later one", said)
-        # At 00:05 the server may still hand out what it had at 23:55.
-        for later, day in ((900, "2026-12-24"), (HOUR, "2026-12-25")):
-            self.list_at(evening + later, *lines[:9])
-            self.assertIn("came, %s or a later one" % day,
-                          self.list_at(evening + 2 * HOUR, *lines)[1])
-        # Three days later there are fewer signs. That list is the last good
-        # one, and not the longest.
-        self.assertEqual(self.list_at(evening + 72 * HOUR, *lines[:5])[0], 5)
-        self.assertIn("came, 2026-12-27 or a later one",
-                      self.list_at(evening + 73 * HOUR, *lines)[1])
+    def test_the_first_day_of_the_nonsense(self):
+        """The list of a Monday has what came up to the Saturday before it. What
+        is new after that came on the Sunday between them or later."""
+        few, heap = many(9), many(2000)[500:]
+        self.list_at(MONDAY - WEEK, *few)
+        for last, day in (
+                (MONDAY - HOUR, "2026-12-20"),
+                # At 00:05 the server may still hand out what it had at 23:55.
+                (MONDAY + 300, "2026-12-20"), (MONDAY + 900, "2026-12-27"),
+                (MONDAY + WEEK - 1, "2026-12-27"),
+                (MONDAY + WEEK + 900, "2027-01-03")):
+            # The first one had more signs. That does not matter here.
+            self.assertEqual(self.list_at(last, *few[:5]), (5, ""))
+            for hours in (1, 30, 200):
+                count, said = self.list_at(last + hours * HOUR, *few, *heap)
+                self.assertEqual(count, 5)
+                self.assertIn("erase_sign of the server with each day on which "
+                              "it came, %s or later" % day, said)
 
     def test_a_flood_does_not_come_in_when_nobody_looks_for_14_days(self):
         """There are no signs then, which is better than nonsense."""
         lines, day = many(1100), 86400
-        self.list_at(0, *lines[:9])
-        self.assertEqual(self.list_at(14 * day, *lines)[0], 9)
+        self.list_at(MONDAY, *lines[:9])
+        self.assertEqual(self.list_at(MONDAY + 14 * day, *lines)[0], 9)
         for days in (15, 99):
-            count, said = self.list_at(days * day, *lines)
+            count, said = self.list_at(MONDAY + days * day, *lines)
             self.assertEqual(count, 0)
             self.assertIn("no signs of riders: it has 1000 or more signs that "
                           "were not in the last one", said)
-        self.assertEqual(self.list_at(100 * day, *lines, by_hand=True)[0], 1100)
+        self.assertEqual(self.list_at(MONDAY + 100 * day, *lines,
+                                      by_hand=True)[0], 1100)
         # And a server that was away for so long comes back with what it had.
-        self.assertEqual(self.list_at(200 * day, *lines, line(HOAN_KIEM)),
-                         (1101, ""))
+        self.assertEqual(self.list_at(MONDAY + 200 * day, *lines,
+                                      line(HOAN_KIEM)), (1101, ""))
 
     def test_what_is_new(self):
         """A sign moves a little when one more rider has written it down."""
