@@ -11,7 +11,7 @@ has to look them up.
 
 road_base.txt comes from road_base.py. The result:
 
-    vn.wnroads        the file of the app (format: see write_roads)
+    vn.wnroads        the file of the app (format: see file_text)
     measured.txt      how often the law gives the number that is posted
     kinds.tsv         kinds and names of the roads, for looking things up
 
@@ -24,6 +24,8 @@ How the kind is found
 4. Pieces of one road are put in a row (strokes). What lasts only a moment there
    takes the kind of its neighbours: tags change at every crossing, the number
    for the rider does not.
+5. The small streets have no line. A map of small cells says where the towns are,
+   see built_up_cells: there the 50 of such a street is certain.
 """
 
 import bisect
@@ -55,9 +57,18 @@ PAIR_STEP_M = 20.0
 MIDDLE_M = 25.0                  # a line in the middle of a road has both of its sides that close
 PAIR_COS = -0.8                  # within 37 degrees of the opposite direction
 
+# Two carriageways in one direction
+OUTER_MIN_M = 3.0
+OUTER_MAX_M = 35.0
+OUTER_STEP_M = 40.0
+OUTER_SIGNS_M = 10000.0          # so many metres with a sign have to speak for the lower number in a town
+OUTER_OWN_M = 500.0              # and so many on the street itself: they count before those of the town
+OUTER_TILE = 20000               # and they come from here and the eight tiles around, 0.2 degrees each: the town and its surroundings
+
 # Lasting for a moment only
 SHORT_M = 250.0                  # median or not
 SHORT_WEAK_M = 800.0             # the same where nobody has written the lanes down
+SHORT_SURE_M = 150.0             # no median although the map says so: the app closes that much by itself along a route
 ZONE_MIN_M = 800.0
 
 SIGN_GAP_M = 120.0               # the app closes gaps up to that length between two equal signs
@@ -321,6 +332,63 @@ def lies_between(road, metre, lines, roads):
     return len(sides) == 2
 
 
+def is_outer(road, own, lines, roads):
+    """True when another line of the same street runs the same way on the left hand of this one."""
+    parts = base.stretches(road.length, OUTER_STEP_M)
+    beside = 0
+    for start, end in parts:
+        metre = (start + end) / 2.0
+        lat, lon = road.place(metre)
+        dx, dy = road.direction(metre)
+        shrink = math.cos(math.radians(lat * 1e-5)) * M
+        for index, a, b in lines.around(lat, lon):
+            other = roads[index]
+            if index == own or other.cls in LINK_OF or not (road.key and road.key == other.key or road.refs & other.refs):
+                continue
+            ax, ay = (a[1] - lon) * shrink, (a[0] - lat) * M
+            ex, ey = (b[1] - a[1]) * shrink, (b[0] - a[0]) * M
+            along = ex * dx + ey * dy
+            if along < 0.9 * math.hypot(ex, ey) or not along:
+                continue
+            share = -(ax * dx + ay * dy) / along
+            if -0.02 <= share <= 1.02 and OUTER_MIN_M <= -(ax + share * ex) * dy + (ay + share * ey) * dx <= OUTER_MAX_M:
+                beside += 1
+                break
+    return 2 * beside >= len(parts)
+
+
+def slow_outer_lines(roads, lines):
+    """The indexes of the outer carriageways whose signs give less than 60: those of the same street, or else those of the town.
+
+    Where a street has two carriageways in one direction the outer one is for the motorbikes. In Ho Chi Minh City the sign says 50
+    there on four kilometres in five, elsewhere it mostly says 60. So the signs of the surroundings decide about the others.
+    """
+    outer = [index for index, road in enumerate(roads)
+             if road.oneway and road.lanes in (0, 2) and road.cls in (1, 2, 3, 4) and road.length
+             and not road.flags & (base.F_ROUNDABOUT | base.F_EXPRESSWAY | base.F_NO_MOTORBIKES) and is_outer(road, index, lines, roads)]
+    signs = {}                       # metres that say 50 or less, and metres that say more
+    tile_of = {}
+    for index in outer:
+        road = roads[index]
+        lat, lon = road.place(road.length / 2.0)
+        tile_of[index] = row, column = int(lat) // OUTER_TILE, int(lon) // OUTER_TILE
+        if road.speed:
+            for r in (row - 1, row, row + 1):
+                for c in (column - 1, column, column + 1):
+                    for key in ((r, c, ""), (r, c, road.key)):
+                        signs.setdefault(key, [0.0, 0.0])[0 if road.speed <= 50 else 1] += road.length
+    slow = set()
+    for index in outer:
+        low, high = signs.get(tile_of[index] + (roads[index].key,), (0.0, 0.0)) if roads[index].key else (0.0, 0.0)
+        least = OUTER_OWN_M
+        if low + high < OUTER_OWN_M:
+            low, high = signs.get(tile_of[index] + ("",), (0.0, 0.0))
+            least = OUTER_SIGNS_M
+        if low >= least and low >= 2.0 * high:
+            slow.add(index)
+    return slow
+
+
 def runs_of(marks, ends):
     """[(from, to, value)] of values that belong to neighbouring stretches."""
     runs = []
@@ -349,9 +417,13 @@ def mark_medians(roads):
     A one way road without another side whose lanes nobody has written down counts as one lane. Of the roads with written
     lanes 95 percent have two or more, but they do not speak for the others: lanes are written down on wide roads. Of the
     others with a posted number hardly one in ten kilometres says 60.
+
+    A small street needs three lanes for the 60. Two lines side by side are often the two banks of a canal there, or a strip of
+    green in a housing estate, and where such a street has a sign it says 50 or less on three kilometres in four.
     """
     lines = Lines(roads)
     pairs = pair_runs(roads, lines)
+    slow = slow_outer_lines(roads, lines)
     for index, road in enumerate(roads):
         whole = road.length
         if road.flags & base.F_ROUNDABOUT or road.cls in LINK_OF:
@@ -362,6 +434,10 @@ def mark_medians(roads):
             parts = base.stretches(whole, PAIR_STEP_M) if road.cls in BIG else []
             inside = sum(lies_between(road, (start + end) / 2.0, lines, roads) for start, end in parts)
             road.median = [(0.0, whole, 1 if parts and inside >= 0.6 * len(parts) else 0, 1)]
+        elif road.cls in SMALL:
+            road.median = [(0.0, whole, 1 if road.lanes >= 3 else 0, 1)]
+        elif index in slow:
+            road.median = [(0.0, whole, 0, 1)]
         elif road.lanes:
             # One lane counts as one although the road has another side. It is mostly the lane for motorbikes beside the
             # big lanes of a national road, and those are posted 50 twice as often as 60.
@@ -550,15 +626,16 @@ def merge_runs(runs):
 def smooth(runs, limit_of):
     """Give short runs between two equal ones their value, the shortest first. runs: [size, value, sure].
 
-    A run is no surer than the two around it: the other side of a street that shows up for a moment proves nothing.
+    limit_of(value, sure) says how short. A run for the higher number is no surer than the two around it: the other side of a street
+    that shows up for a moment proves nothing.
     """
     runs = merge_runs(runs)
     while len(runs) > 2:
         best = None
         for index in range(1, len(runs) - 1):
-            size, _, sure = runs[index]
+            size, value, sure = runs[index]
             around = runs[index - 1][2] or runs[index + 1][2]
-            if runs[index - 1][1] == runs[index + 1][1] and size < limit_of(sure and around):
+            if runs[index - 1][1] == runs[index + 1][1] and size < limit_of(value, sure and (around or not value)):
                 if best is None or size < runs[best][0]:
                     best = index
         if best is None:
@@ -601,6 +678,17 @@ def lay_on(stroke, roads, runs):
     return result
 
 
+def median_limit(value, sure):
+    """How short a stretch with a median (1) or without one (0) may be to go under between two others.
+
+    A stretch without one stays when the map says so with a line for both directions, or with one lane: the signs on such short
+    stretches say 50 or less on two metres in three. Only a crossing where the two lines meet for a moment does not count.
+    """
+    if value:
+        return SHORT_M if sure else SHORT_WEAK_M
+    return SHORT_SURE_M if sure else SHORT_M
+
+
 def smooth_medians(strokes, roads):
     for stroke in strokes:
         runs = []
@@ -608,7 +696,7 @@ def smooth_medians(strokes, roads):
             own = roads[index].median
             for start, end, value, sure in (reversed(own) if turned else own):
                 runs.append([end - start, value, sure])
-        runs = smooth(runs, lambda sure: SHORT_M if sure else SHORT_WEAK_M)
+        runs = smooth(runs, median_limit)
         for index, own in lay_on(stroke, roads, runs).items():
             roads[index].median = own
 
@@ -762,6 +850,104 @@ def follow_the_road(roads):
 
 
 # --------------------------------------------------------------------------
+# The built up land
+# --------------------------------------------------------------------------
+
+TOWN_CELL = 200                  # 0.002 degrees, about 220 m
+# Metres of small streets on the square kilometre around. Of the small streets with a sign that lie in the cells below, one
+# kilometre in a hundred says more than 50, and every third one less: those numbers only a sign can know.
+TOWN_WARD_M = 6000               # in a ward, which the law counts as the inner part of a town
+TOWN_CENTRE_M = 8000             # near the middle of a town that is no ward
+TOWN_GROWN_M = 12000             # where the streets of a town run on into the next commune
+TOWN_STEP_M = 50.0
+
+AMOUNTS = tuple(int(round(base.amount(chr(63 + number)))) for number in range(64))
+LANES_WIDE = base.SURROUNDINGS.index("lanes wide")
+COMMUNE = base.SURROUNDINGS.index("commune")
+
+
+def town_cell(point):
+    return int(point[0]) // TOWN_CELL, int(point[1]) // TOWN_CELL
+
+
+def cells_around(cell):
+    row, column = cell
+    return [(r, c) for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1) if (r, c) != cell]
+
+
+def built_up_cells(roads, centres):
+    """The cells where the law leaves no doubt: a street without a line in the file has the 50 of a built up area there.
+
+    The small streets are far too many for the file, but the surroundings of the larger roads say how many of them there are.
+    Villages are left out, however dense: whether the law counts one as built up is said by the signs at its ends alone.
+    """
+    seen = {}
+    for road in roads:
+        for index, (start, end) in enumerate(base.stretches(road.length, base.SAMPLE_M)):
+            letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]
+            if len(letters) == KINDS_AROUND:
+                entry = seen.setdefault(town_cell(road.place((start + end) / 2.0)), [0, 0, 0])
+                entry[0] += 1
+                entry[1] += AMOUNTS[min(63, ord(letters[LANES_WIDE]) - 63)]
+                entry[2] += letters[COMMUNE] == "@"
+    near = {}
+    for cell, numbers in seen.items():
+        for other in cells_around(cell) + [cell]:
+            entry = near.setdefault(other, [0, 0, 0])
+            for place, number in enumerate(numbers):
+                entry[place] += number
+    cells, dense = set(), set()
+    for cell, (count, lanes, wards) in near.items():
+        if lanes >= TOWN_GROWN_M * count:
+            dense.add(cell)
+        middle = ((cell[0] + 0.5) * TOWN_CELL, (cell[1] + 0.5) * TOWN_CELL)
+        if wards == count and lanes >= TOWN_WARD_M * count or lanes >= TOWN_CENTRE_M * count and centres.near(middle):
+            cells.add(cell)
+    waiting = list(cells)
+    while waiting:
+        for other in cells_around(waiting.pop()):
+            if other in dense and other not in cells:
+                cells.add(other)
+                waiting.append(other)
+    # The middle of a block has no larger road near it that could tell. What the town surrounds belongs to it.
+    for _ in range(2):
+        holes = {}
+        for cell in cells:
+            for other in cells_around(cell):
+                if other not in cells and other not in near:
+                    holes[other] = holes.get(other, 0) + 1
+        cells.update(cell for cell, count in holes.items() if count >= 6)
+    cells = set(cell for cell in cells if sum(other in cells for other in cells_around(cell)) >= 3)
+    # On an expressway the number is always posted. Where the map has none, nobody may take it for a street.
+    for road in roads:
+        if (road.flags & base.F_EXPRESSWAY or road.cls in (0, 7)) and not road.speed:
+            cells.difference_update(cells_along(road))
+    return cells
+
+
+def cells_along(road):
+    return set(town_cell(road.place((start + end) / 2.0)) for start, end in base.stretches(road.length, TOWN_STEP_M))
+
+
+def town_lines(cells):
+    """One line for every row of cells, see file_text."""
+    rows = {}
+    for row, column in cells:
+        rows.setdefault(row, []).append(column)
+    lines = []
+    for row in sorted(rows):
+        columns = sorted(rows[row])
+        lengths = [1]
+        for before, column in zip(columns, columns[1:]):
+            if column == before + 1:
+                lengths[-1] += 1
+            else:
+                lengths += [column - before - 1, 1]
+        lines.append("T %d %d %d %s\n" % (TOWN_CELL, row, columns[0], " ".join(map(str, lengths))))
+    return lines
+
+
+# --------------------------------------------------------------------------
 # Writing
 # --------------------------------------------------------------------------
 
@@ -869,12 +1055,13 @@ def between_signs(strokes, roads):
     return found
 
 
-def choose_roads(roads, strokes):
+def choose_roads(roads, strokes, cells=frozenset()):
     """The indexes of the roads that get a line in the file.
 
     All big ones without a posted limit about which something is known. Of a two way road without a median nobody knows
     more than the app itself where the zone is open, and a small street has the 50 that the app shows anyway. They need a
-    line only when a road with another number runs close beside them, whose number they would get.
+    line only when a road with another number runs close beside them, whose number they would get. And a big one needs it in
+    the cells that are built up: there the app takes 50 for certain where it finds no road.
     """
     chosen = set()
     signs = between_signs(strokes, roads)
@@ -887,6 +1074,8 @@ def choose_roads(roads, strokes):
     for index, road in enumerate(roads):
         if (index not in chosen and needs_the_law(road) and (road.cls in BIG or road.flags & base.F_BESIDE)
                 and others.runs_beside(road.points, BESIDE_M)):
+            chosen.add(index)
+        elif index not in chosen and cells and needs_the_law(road) and road.cls in BIG and not cells.isdisjoint(cells_along(road)):
             chosen.add(index)
     chosen -= signs
     return chosen
@@ -994,8 +1183,16 @@ def in_lengths(points):
     return parts
 
 
-def file_text(lines, timestamp):
-    """The whole file as text. The same roads give the same text, in whatever order they come."""
+def file_text(lines, timestamp, cells=()):
+    """The whole file as text. The same roads give the same text, in whatever order they come.
+
+        R <way> <zone> <class> <minLat5> <minLon5> <maxLat5> <maxLon5> <polyline>
+        T <size of a cell> <row> <first column> <built up> <not> <built up> ...
+
+    A road in a line of its own, then the rows of cells that are built up: from the first column on so many cells are, then so
+    many are not, and so on. The row of a place is its latitude in units of 0.00001 degrees divided by the size, the column its
+    longitude, both rounded down. An app that does not know the second kind of line skips it.
+    """
     records = set()
     for cls, way, zone, points in lines:
         lats = [point[0] for point in points]
@@ -1007,7 +1204,7 @@ def file_text(lines, timestamp):
     ordered = sorted(records)
     head = ["WNROADS %d\n" % FORMAT, "H region Vietnam\n", "H generated %s\n" % timestamp, "H osm_timestamp %s\n" % timestamp,
             "H attribution © OpenStreetMap contributors, ODbL 1.0\n", "H roads %d\n" % len(ordered)]
-    return "".join(head + [record[3] for record in ordered]), len(ordered)
+    return "".join(head + [record[3] for record in ordered] + town_lines(cells)), len(ordered)
 
 
 # --------------------------------------------------------------------------
@@ -1041,10 +1238,12 @@ def main(argv):
         country = read_base(lines)
     note("%d roads" % len(country.roads))
     strokes = work_out(country, note)
-    chosen = choose_roads(country.roads, strokes)
+    cells = built_up_cells(country.roads, Centres(country.places))
+    note("%d cells built up" % len(cells))
+    chosen = choose_roads(country.roads, strokes, cells)
     note("%d roads chosen" % len(chosen))
     lines = lines_of(strokes, country.roads, chosen)
-    text, count = file_text(lines, country.head.get("osm_timestamp", "unknown"))
+    text, count = file_text(lines, country.head.get("osm_timestamp", "unknown"), cells)
     note("%d lines, %.2f MB" % (count, len(text.encode("utf-8")) / 1e6))
     target = os.path.join(folder, "vn.wnroads")
     with open(target + ".part", "w", encoding="utf-8", newline="\n") as out:

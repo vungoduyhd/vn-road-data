@@ -32,6 +32,7 @@ class Map(object):
         self.country = kinds.Country()
         self.towns = []
         self.ground = "A"        # "@" stands for a ward, "A" for a rural commune
+        self.lived_in = TOWN
 
     def road(self, points, cls=PRIMARY, oneway=0, lanes=0, speed=0, flags=0, name="", ref=""):
         road = kinds.Road(len(self.country.roads) + 1, cls, oneway, lanes, 0, speed, flags,
@@ -48,7 +49,7 @@ class Map(object):
         for start, end in base.stretches(road.length, base.SAMPLE_M):
             lat, lon = road.place((start + end) / 2.0)
             lived_in = any(low[0] <= lat <= high[0] and low[1] <= lon <= high[1] for low, high in self.towns)
-            text.append(TOWN if lived_in else LAND[:10] + self.ground + LAND[11:])
+            text.append(self.lived_in if lived_in else LAND[:10] + self.ground + LAND[11:])
         return "".join(text)
 
     def work(self):
@@ -149,6 +150,31 @@ class Medians(unittest.TestCase):
         area.work()
         self.assertEqual([area.kinds_of(road) for road in (side, big, back)], [[(1, 1)], [(2, 1)], [(2, 1)]])
 
+    def test_a_small_street_needs_three_lanes_for_the_higher_number(self):
+        for lanes, expected in ((0, 1), (2, 1), (3, 2)):
+            south, north = self.pair(12, cls=RESIDENTIAL, lanes=lanes)
+            self.assertEqual((south, north), ([(expected, 1)], [(expected, 1)]), lanes)
+
+    def test_the_signs_of_the_town_decide_about_the_outer_carriageway(self):
+        # Eleven kilometres of outer carriageways with a sign lie to the north of the one without.
+        for posted, own, expected in ((50, 0, 1), (60, 0, 2), (0, 0, 2), (50, 60, 2), (60, 50, 1)):
+            area = Map()
+            area.town(-1000, 12000)
+            if own:
+                # What its own signs say further on counts more.
+                area.road(line(5000, 6000), oneway=1, lanes=2, speed=own, name="Kinh Dương Vương")
+                area.road(line(5000, 6000, north=12), oneway=1, lanes=2, name="Kinh Dương Vương")
+            if posted:
+                area.road(line(0, 11000, north=1000), oneway=1, lanes=2, speed=posted, name="Võ Văn Kiệt")
+                area.road(line(0, 11000, north=1012), oneway=1, lanes=3, speed=60, flags=base.F_NO_MOTORBIKES, name="Võ Văn Kiệt")
+            outer = area.road(line(0, 3000), oneway=1, lanes=2, name="Kinh Dương Vương")
+            inner = area.road(line(0, 3000, north=12), oneway=1, lanes=2, name="Kinh Dương Vương")
+            alone = area.road(line(0, 3000, north=-500), oneway=1, lanes=2, name="Hậu Giang")
+            area.work()
+            self.assertEqual(area.kinds_of(outer), [(expected, 1)], (posted, own))
+            self.assertEqual(area.kinds_of(inner), [(2, 1)], posted)
+            self.assertEqual(area.kinds_of(alone), [(2, 1)], posted)
+
     def test_closed_to_motorbikes_is_said(self):
         area = Map()
         area.town(-1000, 4000)
@@ -160,15 +186,27 @@ class Medians(unittest.TestCase):
 class ShortPieces(unittest.TestCase):
 
     def test_a_short_piece_takes_the_kind_of_its_road(self):
+        # A written lane says more than nothing: the number goes up only where it would be gone again at once.
+        for size, lanes, expected in ((100, 1, 2), (200, 1, 1), (200, 0, 2), (300, 0, 1)):
+            area = Map()
+            area.town(-1000, 4000)
+            name = "Cách Mạng Tháng Tám"
+            area.road(line(0, 1000), oneway=1, lanes=2, name=name)
+            crossing = area.road(line(1000, 1000 + size, 50), oneway=1, lanes=lanes, name=name)
+            area.road(line(1000 + size, 2400), oneway=1, lanes=2, name=name)
+            lines = area.work()
+            self.assertEqual(area.kinds_of(crossing), [(expected, 1)], (size, lanes))
+            self.assertEqual(len(lines), 1 if expected == 2 else 3)
+
+    def test_a_piece_for_both_directions_does_not_get_the_number_of_a_median(self):
         area = Map()
         area.town(-1000, 4000)
-        name = "Cách Mạng Tháng Tám"
+        name = "Nguyễn Thị Minh Khai"
         area.road(line(0, 1000), oneway=1, lanes=2, name=name)
-        crossing = area.road(line(1000, 1200, 50), oneway=1, lanes=1, name=name)
+        both = area.road(line(1000, 1200, 50), lanes=4, name=name)
         area.road(line(1200, 2400), oneway=1, lanes=2, name=name)
-        lines = area.work()
-        self.assertEqual(area.kinds_of(crossing), [(2, 1)])
-        self.assertEqual(len(lines), 1)
+        area.work()
+        self.assertEqual(area.kinds_of(both), [(0, 1)])
 
     def test_a_long_piece_keeps_its_own(self):
         area = Map()
@@ -378,6 +416,60 @@ class WhatIsInTheFile(unittest.TestCase):
             area.road(line(0, 3000), oneway=1, lanes=lanes, name="Võ Văn Kiệt")
             area.road(line(0, 3000, north=-25), cls=RESIDENTIAL, name="Song Hành", flags=base.F_BESIDE)
             self.assertEqual(sorted(item[:3] for item in area.work()), expected)
+
+
+class BuiltUpLand(unittest.TestCase):
+    """The cells where a street without a line has the number of a town for certain."""
+
+    def area(self):
+        area = Map()
+        area.ground = "@"
+        area.town(-1500, 1500)
+        for north in range(-3000, 3001, 500):
+            area.road(line(-3000, 3000, north=north), cls=TERTIARY, name="Phố %d" % north)
+        return area
+
+    def cells(self, area):
+        area.work()
+        return kinds.built_up_cells(area.country.roads, kinds.Centres(area.country.places))
+
+    def test_the_middle_of_a_town_is_built_up_and_the_fields_are_not(self):
+        cells = self.cells(self.area())
+        for east, north, expected in ((0, 0, True), (100, 260, True), (-900, 900, True), (2500, 0, False), (0, 2500, False), (-2800, -2800, False)):
+            self.assertEqual(kinds.town_cell(at(east, north)) in cells, expected, (east, north))
+
+    def test_a_village_is_left_to_its_signs(self):
+        area = self.area()
+        area.lived_in = TOWN[:10] + "A" + TOWN[11:]
+        area.ground = "A"
+        self.assertEqual(self.cells(area), set())
+        # The middle of a town that has become a commune is one all the same.
+        area.country.places.append(at(0, 0) + (base.PLACES["town"], "Củ Chi"))
+        self.assertIn(kinds.town_cell(at(0, 0)), self.cells(area))
+
+    def test_an_expressway_without_a_number_takes_its_cells_away(self):
+        for speed, expected in ((0, False), (80, True)):
+            area = self.area()
+            area.road(line(-3000, 3000, north=250), cls=0, oneway=1, lanes=2, speed=speed, flags=base.F_EXPRESSWAY)
+            self.assertEqual(kinds.town_cell(at(0, 250)) in self.cells(area), expected, speed)
+
+    def test_a_larger_road_of_which_nobody_knows_the_zone_gets_a_line_there(self):
+        area = self.area()
+        road = area.road(line(-3000, 3000, north=250), cls=TRUNK, ref="QL.22")
+        area.work()
+        road.zones = [(0.0, road.length, 0)]
+        road.median = [(0.0, road.length, 0)]
+        index = area.country.roads.index(road)
+        cells = kinds.built_up_cells(area.country.roads, kinds.Centres(area.country.places))
+        strokes = [[(i, False)] for i in range(len(area.country.roads))]
+        self.assertNotIn(index, kinds.choose_roads(area.country.roads, strokes))
+        self.assertIn(index, kinds.choose_roads(area.country.roads, strokes, cells))
+
+    def test_the_rows_say_how_many_are_and_how_many_are_not(self):
+        cells = {(5386, 10), (5386, 11), (5386, 14), (5390, 7)}
+        self.assertEqual(kinds.town_lines(cells), ["T 200 5386 10 2 2 1\n", "T 200 5390 7 1\n"])
+        text, count = kinds.file_text([], "2026-12-25T21:21:35Z", cells)
+        self.assertEqual((count, text.split("\n")[-3:]), (0, ["T 200 5386 10 2 2 1", "T 200 5390 7 1", ""]))
 
 
 class TheFile(unittest.TestCase):
