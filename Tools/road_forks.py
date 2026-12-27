@@ -77,7 +77,7 @@ SMALL = frozenset((5, 6, 12, 13))
 class Way(object):
     """One way of the map."""
 
-    __slots__ = ("id", "cls", "oneway", "lanes", "flags", "points", "name", "ref")
+    __slots__ = ("id", "cls", "oneway", "lanes", "flags", "points", "name", "ref", "bridge")
 
     def __init__(self, way_id, cls, oneway, lanes, flags, points, name="", ref=""):
         self.id = way_id
@@ -88,6 +88,7 @@ class Way(object):
         self.points = points
         self.name = name
         self.ref = ref
+        self.bridge = ""         # the name of the bridge where the map has one beside the name of the street
 
     @property
     def high(self):
@@ -100,7 +101,7 @@ class Way(object):
 
 def read_ways(lines):
     """(values of the head, all ways)"""
-    head, ways = {}, []
+    head, ways, bridges = {}, [], {}
     for line in lines:
         if line[:1] == "B":
             text, name, ref = line.rstrip("\n").split("\t")[:3]
@@ -111,6 +112,12 @@ def read_ways(lines):
         elif line[:1] == "H":
             _, key, value = line.rstrip("\n").split(" ", 2)
             head[key] = value
+        elif line[:1] == "K":
+            text, name = line.rstrip("\n").split("\t")
+            if bridge_name(name):
+                bridges[int(text.split(" ")[1])] = name
+    for way in ways:
+        way.bridge = bridges.get(way.id, "")
     return head, ways
 
 
@@ -522,7 +529,7 @@ class Finder(object):
             elif at[index + 1] - run > 40.0:
                 break
         fork.run = run
-        names = [ways[number].name for number in over] + [ways[number].name for number, _, _ in reversed(trail[:-1])]
+        names = [ways[number].bridge or ways[number].name for number in over] + [ways[number].name for number, _, _ in reversed(trail[:-1])]
         own = [name for name in names if bridge_name(name)]
         fork.name = own[0] if own else next((name for name in names if name), "")
         words = fork.name.lower()

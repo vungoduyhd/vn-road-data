@@ -221,6 +221,20 @@ class Forks(unittest.TestCase):
         self.assertEqual((ways[0].id, ways[0].cls, ways[0].oneway, ways[0].name, ways[0].high), (7, 2, 1, "Cầu vượt", BRIDGE))
 
 
+    def test_the_name_of_the_bridge_goes_before_the_name_of_the_street(self):
+        tags = {"highway": "primary", "name": "Đường Lớn", "bridge": "yes", "layer": "1", "bridge:name": "Cầu  Kênh"}
+        self.assertEqual(base.level_line(7, tags), "K 7 1\tCầu Kênh")
+        self.assertEqual(base.level_line(7, {"highway": "primary", "layer": "-1"}), "K 7 -1\t")
+        self.assertIsNone(base.level_line(7, {"highway": "primary", "layer": "x", "name": "Cầu Kênh"}))
+        town = Town()
+        overpass(town, name="Đường Lớn")
+        lines = ["K 3 1\tCầu vượt Mới\n", "K 2 0\tKênh\n"]
+        lines += ["B %d %d %d 0 0 0 %d %s\t%s\t\txx\n" % (way.id, way.cls, way.oneway, way.flags, pack.polyline_encode(way.points), way.name)
+                  for way in town.ways]
+        fork = forks.Finder(forks.read_ways(lines)[1]).find()[0]
+        self.assertEqual((fork.kind, fork.name, fork.flags), (forks.OVERPASS, "Cầu vượt Mới", 0))
+
+
 class Sides(unittest.TestCase):
 
     def setUp(self):

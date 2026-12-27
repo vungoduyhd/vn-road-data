@@ -9,6 +9,7 @@ The lines of road_base.txt
 --------------------------
     H <key> <value>
     B <way id> <class> <one way> <lanes> <width in dm> <limit> <flags> <polyline>\\t<name>\\t<ref>\\t<surroundings>
+    K <way id> <level>\\t<name of the bridge or the tunnel>
     N <lat5> <lon5> <kind of the place>\\t<name>
     S <lat5> <lon5> <direction or -1>\\t<sign>
 
@@ -265,6 +266,17 @@ def base_line(way_id, tags, points, flags):
         width_dm(tags.get("width")), speed, flags, pack.polyline_encode(points), name, clean(tags.get("ref")))
 
 
+def level_line(way_id, tags):
+    """The level of a road and the name of its bridge or tunnel, or None where the map says neither.
+
+    The name of a B line is the one of the street. This has a line of its own, so that readers of the B lines need not change.
+    """
+    name = clean(tags.get("bridge:name") or tags.get("tunnel:name"))
+    level = tags.get("layer", "").strip()
+    level = int(level) if re.match(r"^-?[0-9]$", level) else 0
+    return "K %d %d\t%s" % (way_id, level, name) if name or level else None
+
+
 class Around(object):
     """What stands around the roads, counted in cells."""
 
@@ -349,7 +361,7 @@ class Around(object):
         return "".join(text)
 
 
-def read_roads(path, around, counts):
+def read_roads(path, out, around, counts):
     """[(points, line)] of the big roads and the small ones that matter. All small ones count as surroundings."""
     beside = BesideIndex()
     found = []
@@ -379,6 +391,10 @@ def read_roads(path, around, counts):
                 around.meeting[point] = 0
             found.append(base_line(way_id, tags, points, road_flags(tags)))
             bump(counts, "big roads")
+            level = level_line(way_id, tags)
+            if level:
+                out.write(level + "\n")
+                bump(counts, "roads with a level or the name of a bridge")
     for way_id, tags, points in small:
         around.add_street(1 if tags["highway"] == "unclassified" else 0, points)
         if tags["highway"] not in SMALL:
@@ -507,7 +523,7 @@ def main(argv):
 
     with open(target + ".part", "w", encoding="utf-8", newline="\n") as out:
         out.write("H osm_timestamp %s\n" % timestamp)
-        found = read_roads(os.path.join(folder, "roads.opl"), around, counts)
+        found = read_roads(os.path.join(folder, "roads.opl"), out, around, counts)
         note("%d roads" % len(found))
         read_houses(os.path.join(folder, "houses.opl"), around, counts)
         read_nodes(os.path.join(folder, "nodes.opl"), out, around, counts)
