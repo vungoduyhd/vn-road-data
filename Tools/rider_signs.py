@@ -701,12 +701,12 @@ def contradicted(groups):
     same vehicle stands within SAME_M of it, and that one came on more days, or
     on as many and is lower."""
     stay, gone = {}, set()
-    numbers = [strongest(group) + (group,) for group in groups
-               if group[0][1][0] == KINDS["limit"]]
-    for here, sign, group in sorted(numbers, key=lambda one: (-one[1][6],
-                                                              one[1][1])):
+    signs = [strongest(group) + (group,) for group in groups]
+    for here, sign, group in sorted(signs, key=lambda one: (-one[1][6],
+                                                            one[1][1])):
         # Those that stay and are so close to each other say the same, so the
-        # next one on each side is enough to look at.
+        # next one on each side is enough to look at. A town has no number and
+        # is for all, so nothing contradicts it.
         row = stay.setdefault(sign[5], [])
         place = bisect.bisect(row, (here, sign[1]))
         if any(kmh != sign[1] and abs(there - here) <= SAME_M

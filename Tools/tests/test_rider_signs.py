@@ -1155,6 +1155,8 @@ class ServerTests(HourTestCase):
         for first, count in ((500, 1200), (2000, 3600)):
             now += WEEK
             more = many(first + count + 1)[first:]
+            # Five minutes after midnight it may still be the one of last week.
+            self.assertEqual(self.list_at(now, *lines), (len(lines), ""))
             self.assertEqual(self.list_at(now, *lines, *more)[0], len(lines))
             lines += more[1:]
             self.assertEqual(self.list_at(now, *lines), (len(lines), ""))
@@ -1178,8 +1180,9 @@ class ServerTests(HourTestCase):
     def test_a_week_in_which_little_was_new(self):
         """What came before it does not count."""
         few, more = many(400), many(1501)[500:]
-        self.list_at(MONDAY + 300, *few)
-        self.assertEqual(self.list_at(MONDAY + WEEK + 300, *few,
+        for now in (MONDAY + 300, MONDAY + WEEK + 300):
+            self.list_at(now, *few)
+        self.assertEqual(self.list_at(MONDAY + WEEK + 300 + HOUR, *few,
                                       line(HOAN_KIEM)), (401, ""))
         for week in (2, 3):
             count, said = self.list_at(MONDAY + week * WEEK + 300, *few,
