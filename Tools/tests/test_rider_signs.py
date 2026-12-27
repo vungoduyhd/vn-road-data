@@ -938,6 +938,30 @@ class RoadsAroundTests(HourTestCase):
         self.assertEqual((self.published(), self.published("vn.wnchanges")),
                          before)
 
+    def test_an_hour_in_which_only_the_signs_have_changed(self):
+        """An app takes only what has a newer time than the data on its phone, see
+        DataPackUpdater.swift. The time is the one of OpenStreetMap, where no
+        road may have changed for an hour, or which may rest."""
+        self.hand_out(line())
+        self.run_at(0)
+        on_the_phone = self.published()
+        self.let_hours_pass(4, 4)
+        for hour, signs, rests in (
+                (1, (line(), line(kind="town")), False),
+                (1, (line(kind="town"),), False),
+                (2, (line(kind="town", reports=2),), True), (2, (), True)):
+            if rests:
+                self.server.files["/hour/state.txt"] = 503
+            self.hand_out(*signs)
+            self.assertEqual(len(self.run_at(hour)), len(signs))
+            changes = pack_changes.Changes(self.published("vn.wnchanges"))
+            pack = changes.apply(self.published(changes.base.name))
+            self.assertEqual(pack.count(b"\nS "), len(signs))
+            for told in changes.timestamp, pack_changes.timestamp_of(pack):
+                self.assertGreater(builder.timestamp_seconds(told),
+                                   hourly.time_of(on_the_phone))
+            on_the_phone = pack
+
 
 class WithOsmiumTests(RoadsAroundTests):
     """The same with the real osmium-tool."""
