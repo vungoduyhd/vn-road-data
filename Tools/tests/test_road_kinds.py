@@ -506,6 +506,24 @@ class Zones(unittest.TestCase):
         self.assertEqual(area.kinds_of(road), [(0, 0)])
 
 
+class AlongTheRoad(unittest.TestCase):
+    """The zone of a place is that of the road around it: a rider sees no number that comes and goes."""
+
+    def test_a_village_has_to_last_to_count(self):
+        for stretches, expected in ((9, [2]), (15, [2, 1, 2])):
+            scores = [-1.0] * 20 + [1.0] * stretches + [-1.0] * 20
+            self.assertEqual([run[1] for run in kinds.segments([100.0] * len(scores), scores)], expected, stretches)
+
+    def test_the_score_of_a_place_is_the_mean_of_the_kilometre_and_a_half_around(self):
+        around = kinds.means_around([100.0] * 30, [0.0] * 15 + [15.0] + [0.0] * 14, kinds.SCORE_REACH)
+        self.assertEqual([round(value, 6) for value in around], [0.0] * 8 + [1.0] * 15 + [0.0] * 7)
+        self.assertEqual(kinds.means_around([300.0, 100.0], [1.0, 5.0], 1), [2.0, 2.0])
+
+    def test_a_group_of_houses_every_few_hundred_metres_makes_a_road_through_houses(self):
+        parts = [kinds.Stretch(100.0, 6.0 if i % 6 == 3 else -1.0, 0.0, kinds.OUTSIDE_FROM, False, True, 0.0) for i in range(60)]
+        self.assertEqual([run[1] for run in kinds.zones_along(parts)], [kinds.LIKELY_BUILT_UP])
+
+
 class WhatIsInTheFile(unittest.TestCase):
 
     def test_posted_roads_expressways_and_quiet_streets_stay_out(self):
