@@ -5,7 +5,7 @@ liệu và công cụ tạo ra dữ liệu đó:
 
 - **Điểm cảnh báo**, khoảng 17.300 điểm: đường ngang đường sắt, gờ giảm tốc, đèn tín hiệu, trạm thu phí, biển dừng, chỗ nguy
   hiểm, camera. Giao lộ rộng có vài điểm đèn, nên đi bên nào của đường cũng gặp.
-- **Giới hạn tốc độ** của khoảng 45.900 đoạn đường, gần như đều lấy số ghi trên OpenStreetMap: gần hết các đường cao tốc, khoảng
+- **Giới hạn tốc độ** của khoảng 46.000 đoạn đường, gần như đều lấy số ghi trên OpenStreetMap: gần hết các đường cao tốc, khoảng
   một phần ba quốc lộ và đường chính, rất ít đường nhỏ. Đường nào ô tô và xe máy có số khác nhau thì ghi riêng từng loại xe. Vài
   đường OpenStreetMap chưa có số, hoặc chưa kịp sửa theo quyết định hạ tốc độ mới, thì lấy số cơ quan chức năng đã công bố, xem
   `Tools/limits/README.md`.
