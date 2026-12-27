@@ -49,6 +49,14 @@ def listing(*lines, head="# NaviTap signs 2"):
     return "".join(text + "\n" for text in (head,) + lines).encode("utf-8")
 
 
+def many(count):
+    """So many signs past the market. The next one always says something else, so
+    none of them is joined with another."""
+    return [line((1077240 + number // 500, 10669550 + number % 500),
+                 kmh=20 + 10 * (number % 2) + 20 * (number // 500))
+            for number in range(count)]
+
+
 def spot(north, east, place=BEN_THANH):
     """A position so many metres from this place."""
     lat, lon = place[0] / 1e5, place[1] / 1e5
@@ -201,7 +209,7 @@ class BesideTests(unittest.TestCase):
         entry = (0, 50, round(lat * 1e5), round(lon * 1e5), heading, 1, 1)
         road = (dict({"highway": "residential"}, **tags),
                 [where and spot(*where) for where in line])
-        return rider_signs.beside_a_road([entry], [road]) == [entry]
+        return entry in rider_signs.beside_a_road([entry], [road])[0]
 
     def test_how_far_beside_the_road(self):
         for north, east, expected in ((0, 0, True), (23, 0, True),
@@ -239,7 +247,7 @@ class BesideTests(unittest.TestCase):
                              expected, highway)
         self.assertFalse(rider_signs.beside_a_road(
             [(0, 50) + BEN_THANH + (90, 1, 1)],
-            [({"railway": "rail"}, [spot(0, -300), spot(0, 300)])]))
+            [({"railway": "rail"}, [spot(0, -300), spot(0, 300)])])[0])
 
     def test_a_road_across_the_edge_of_a_cell(self):
         """The signs wait in cells of a grid. Five metres are five metres,
@@ -256,12 +264,14 @@ class BesideTests(unittest.TestCase):
             signs = [(0, 50) + sign + (heading, 1, 1)]
             road = {"highway": "residential"}, [
                 (lat5 / 1e5, lon5 / 1e5) for lat5, lon5 in (start, end)]
-            self.assertEqual(rider_signs.beside_a_road(signs, [road]), signs)
+            self.assertIn(signs[0],
+                          rider_signs.beside_a_road(signs, [road])[0])
 
     def test_a_place_of_the_road_that_is_not_known(self):
         self.assertTrue(self.counts((5, 0, 90), (None, (0, -9), (0, 9))))
         self.assertFalse(self.counts((5, 0, 90), ((0, -9), None, (0, 9))))
-        self.assertFalse(self.counts((5, 0, 90), ((0, 0), (0, 0))))
+        for heading in (0, 90):
+            self.assertFalse(self.counts((5, 0, heading), ((0, 0), (0, 0))))
 
     def test_a_bend_counts_with_the_direction_that_it_has_there(self):
         bend = ((0, -300), (0, 0), (300, 0))
@@ -289,6 +299,236 @@ class BesideTests(unittest.TestCase):
             for east in (-3000, 3000):
                 lat, lon = spot(0, east, place)
                 self.assertFalse(is_inside(rings, lon, lat))
+
+
+class AlongTests(unittest.TestCase):
+    """Riders tap up to some hundred metres behind a sign. The same road runs
+    past the market here, and the places are metres north and east of it."""
+
+    ROAD = ((0, -1000), (0, 1000))
+    HALVES = ((0, -1000), (0, 200)), ((0, 200), (0, 1000))
+
+    def joined(self, *signs, roads=(ROAD,), tags=()):
+        """signs: (metres east, further fields). A place in two numbers is one
+        north and east. Comes back: (which of the signs, its reports), sorted.
+        """
+        entries = []
+        for place, *fields in signs:
+            north, east = place if isinstance(place, tuple) else (3, place)
+            fields = dict(dict(kind=0, kmh=50, heading=90, vehicle=1,
+                               reports=1), **(fields[0] if fields else {}))
+            lat, lon = spot(north, east)
+            entries.append((
+                fields["kind"], fields["kmh"], round(lat * 1e5),
+                round(lon * 1e5), fields["heading"], fields["vehicle"],
+                fields["reports"]))
+        tags = list(tags) + [{}] * (len(roads) - len(tags))
+        found = rider_signs.join_along(*rider_signs.beside_a_road(entries, [
+            (dict({"highway": "primary"}, **more), [spot(*where) for where
+                                                    in road])
+            for road, more in zip(roads, tags)]))
+        self.assertEqual(found, sorted(found))
+        places = [entry[:6] for entry in entries]
+        return sorted((places.index(sign[:6]), sign[6]) for sign in found)
+
+    def test_they_become_one_where_one_meets_the_first(self):
+        self.assertEqual(self.joined((120,), (0,), (390, {"reports": 5})),
+                         [(1, 7)])
+        # Those who ride to the west meet the one in the east first.
+        west = {"heading": 270}
+        self.assertEqual(self.joined((120, west), (0, west), (390, west)),
+                         [(2, 3)])
+
+    def test_how_far_along_the_road(self):
+        """Counted from the first one, or a road full of signs were one."""
+        self.assertEqual(self.joined((0,), (396,)), [(0, 2)])
+        self.assertEqual(self.joined((0,), (404,)), [(0, 1), (1, 1)])
+        self.assertEqual(self.joined((-300,), (0,), (300,), (600,)),
+                         [(0, 2), (2, 2)])
+        # 300 m as the crow flies, and 500 m on the way around a bend.
+        bow = tuple((200 - 200 * math.cos(turn / 9), 200 * math.sin(turn / 9))
+                    for turn in range(29))
+        self.assertEqual(self.joined((bow[0],), (bow[14], {"heading": 0}),
+                                     (bow[26], {"heading": 285}),
+                                     roads=(bow,)), [(0, 2), (2, 1)])
+
+    def test_only_what_says_the_same(self):
+        for other in ({"kmh": 60}, {"vehicle": 2}, {"heading": 270},
+                      {"kind": 1, "kmh": 0, "vehicle": 0},
+                      {"kind": 2, "kmh": 0, "vehicle": 0}):
+            self.assertEqual(self.joined((0,), (100, other)),
+                             [(0, 1), (1, 1)], other)
+        town = {"kind": 1, "kmh": 0, "vehicle": 0}
+        self.assertEqual(self.joined((0, town), (100, town)), [(0, 2)])
+        self.assertEqual(self.joined((0, town), (100, dict(town, kind=2))),
+                         [(0, 1), (1, 1)])
+
+    def test_something_else_between_them(self):
+        """It ends the first number for those who heed it, as in the app."""
+        town = {"kind": 1, "kmh": 0, "vehicle": 0}
+        cars = {"kmh": 60, "vehicle": 2}
+        for same, between, is_one in (
+                ({}, {"kmh": 60}, False), ({}, town, False),
+                ({}, dict(town, kind=2), False), (town, {}, False),
+                (town, cars, False), (cars, dict(cars, kmh=80), False),
+                # A low number for cars counts for motorbikes, too.
+                ({"kmh": 60}, dict(cars, kmh=50), False),
+                ({"kmh": 40}, cars, True), ({}, dict(cars, kmh=50), True),
+                (cars, {}, True), ({}, {"kmh": 60, "heading": 270}, True)):
+            self.assertEqual(
+                self.joined((0, same), (100, between), (200, same)),
+                [(0, 2), (1, 1)] if is_one else [(0, 1), (1, 1), (2, 1)],
+                (same, between))
+
+    def test_the_road_goes_on_in_another_piece(self):
+        """The map cuts a road at every bridge and at many junctions."""
+        first, second = self.HALVES
+        thirds = ((0, -1000), (0, 50)), ((0, 50), (0, 140)), ((0, 140),
+                                                              (0, 1000))
+        crossing = ((-300, 200), (0, 200)), ((0, 200), (300, 200))
+        for roads in ((first, second), (second, first), (first, second[::-1]),
+                      (first[::-1], second), (first[::-1], second[::-1]),
+                      thirds, (first,) + crossing + (second,)):
+            self.assertEqual(self.joined((0,), (300,), roads=roads),
+                             [(0, 2)], roads)
+        # It has another name and another kind there, and still goes on.
+        self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
+            {}, {"highway": "secondary"})), [(0, 2)])
+        # A second one that begins so far away is not the same road.
+        self.assertEqual(self.joined((0,), (300,), roads=(
+            first, ((0, 201), (0, 1000)))), [(0, 1), (1, 1)])
+
+    def test_a_road_with_one_direction_that_comes_the_other_way(self):
+        for direction, expected in (("yes", [(0, 2)]), ("no", [(0, 2)]),
+                                    ("-1", [(0, 1)])):
+            self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
+                {}, {"oneway": direction})), expected, direction)
+        # What lies between two signs counts as well.
+        thirds = ((0, -1000), (0, 50)), ((0, 50), (0, 140)), ((0, 140),
+                                                              (0, 1000))
+        self.assertEqual(self.joined((0,), (300,), roads=thirds, tags=(
+            {}, {"oneway": "-1"})), [(0, 1), (1, 1)])
+
+    def test_a_corner_ends_a_sign(self):
+        """In the app, too, so what stands behind it has to stay."""
+        north = {"heading": 0}
+        for degrees, is_one in ((90, False), (55, False), (45, True)):
+            turn = math.radians(90 - degrees)
+            away = (400 * math.sin(math.pi / 2 - turn),
+                    200 + 400 * math.cos(math.pi / 2 - turn))
+            behind = away[0] / 4, 200 + (away[1] - 200) / 4
+            signs = (0,), (behind, {"heading": 90 - degrees})
+            expected = [(0, 2)] if is_one else [(0, 1), (1, 1)]
+            line = (0, -1000), (0, 200), away
+            self.assertEqual(self.joined(*signs, roads=(line,)), expected,
+                             degrees)
+            self.assertEqual(self.joined(*signs, roads=(line[:2], line[1:])),
+                             expected, degrees)
+        # Another sign stands close before the corner, or close behind it.
+        self.assertEqual(self.joined((0,), (190,), ((8, 200), north), roads=(
+            ((0, -1000), (0, 200), (400, 200)),)), [(0, 2), (2, 1)])
+        # A road that bends within 30 metres turns a corner, a wide bend is none.
+        for radius, is_one in ((20, False), (60, True)):
+            bow = tuple((radius - radius * math.cos(step / 10),
+                         200 + radius * math.sin(step / 10))
+                        for step in range(16))
+            self.assertEqual(self.joined((100,), (
+                (radius + 40, 200 + radius), north), roads=(
+                    ((0, -1000),) + bow + ((400, 200 + radius),),)),
+                [(0, 2)] if is_one else [(0, 1), (1, 1)], radius)
+
+    def test_where_roads_part_or_meet(self):
+        """The straightest one is the same road, rather one of the same kind.
+        What runs into it ends there."""
+        first, straight = self.HALVES
+        aside = (0, 200), (100, 500)
+        beside = (30, 290), {"heading": 72}
+        signs = (0,), (300,), beside
+        self.assertEqual(self.joined(*signs, roads=(first, straight, aside)),
+                         [(0, 2), (2, 1)])
+        self.assertEqual(self.joined(*signs, roads=(first, aside, straight),
+                                     tags=({}, {}, {"highway": "service"})),
+                         [(0, 2), (1, 1)])
+        # The same fork, and the riders come from there.
+        back, merging = {"heading": 270}, ((30, 290), {"heading": 252})
+        for roads in ((first, straight, aside), (aside, straight, first)):
+            self.assertEqual(self.joined((0, back), (300, back), merging,
+                                         roads=roads), [(1, 2), (2, 1)])
+            self.assertEqual(self.joined((0, back), merging, roads=roads),
+                             [(0, 1), (1, 1)])
+        # The straight one leads far away, drawn from here or from there.
+        for far in (((0, 200), (0, 4000)), ((0, 4000), (0, 200))):
+            self.assertEqual(self.joined((0,), beside, roads=(
+                first, aside, far)), [(0, 1), (1, 1)])
+        # One of the same kind that bends much more is not the same road.
+        self.assertEqual(self.joined((0,), (300,), roads=(
+            first, ((0, 200), (300, 500)), straight), tags=(
+                {}, {}, {"highway": "secondary"})), [(0, 2)])
+
+    def test_where_a_road_begins_to_have_two_sides(self):
+        """The side that comes towards the riders is not the one they take, also
+        where it lies straight ahead."""
+        first, one = self.HALVES[0], {"oneway": "yes"}
+        for ahead, back in ((-12, 0), (0, 12)):
+            sides = (((0, 200), (ahead, 260), (ahead, 1000)),
+                     ((back, 1000), (back, 260), (0, 200)))
+            for heading, north, expected in ((90, ahead, [(0, 2)]),
+                                             (270, back, [(1, 2)])):
+                self.assertEqual(self.joined(
+                    (0, {"heading": heading}),
+                    ((north, 300), {"heading": heading}),
+                    roads=(first,) + sides, tags=({}, one, one)), expected,
+                    (ahead, heading))
+
+    def test_a_slip_road_is_another_road(self):
+        slip = {"highway": "primary_link"}
+        self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
+            {}, slip)), [(0, 1), (1, 1)])
+        self.assertEqual(self.joined((0,), (300,), roads=self.HALVES, tags=(
+            slip, slip)), [(0, 2)])
+
+    def test_a_short_bend_that_leads_to_the_other_side(self):
+        """The first metres of it still point ahead, more than the road does."""
+        bend = (0, 200), (3, 216), (12, 224), (30, 224)
+        road = (0, 200), (-60, 300), (-60, 900)
+        self.assertEqual(self.joined(
+            (100,), ((22, 224), {"heading": 0}), ((-60, 310),),
+            roads=(self.HALVES[0], bend, road)), [(0, 2), (1, 1)])
+
+    def test_of_two_roads_side_by_side_the_nearest_counts(self):
+        service = ((14, -1000), (14, 1000))
+        for roads in ((self.ROAD, service), (service, self.ROAD)):
+            self.assertEqual(self.joined(((5, 0),), ((9, 100),), ((6, 200),),
+                                         roads=roads), [(0, 2), (1, 1)])
+
+    def test_a_circle(self):
+        """It has no beginning, and nobody runs around in it forever."""
+        circle = [(60 - 60 * math.cos(math.radians(turn)),
+                   60 * math.sin(math.radians(turn)))
+                  for turn in range(0, 361, 15)]
+        circle[-1] = circle[0]
+        for roads in ((circle[:13], circle[12:]), (circle,)):
+            self.assertEqual(self.joined((circle[2], {"heading": 60}), (
+                circle[14], {"heading": 240}), roads=roads), [(0, 2)])
+        self.assertEqual(self.joined((circle[2], {"heading": 60}),
+                                     roads=(circle[:13], circle[12:])),
+                         [(0, 1)])
+        # It does not go on in the road that leaves it, as in the app.
+        self.assertEqual(self.joined((circle[22], {"heading": 120}), (100,),
+                                     roads=(circle, ((0, 0), (0, 500)))),
+                         [(0, 1), (1, 1)])
+
+    def test_nobody_looks_further_than_a_sign_is_joined(self):
+        pieces = [((0, east), (0, east + 50)) for east in range(-900, 900, 50)]
+        with mock.patch.object(rider_signs.Lanes, "goes_on", autospec=True,
+                               side_effect=rider_signs.Lanes.goes_on) as asked:
+            self.assertEqual(self.joined((-880,), (-890,), roads=pieces),
+                             [(1, 2)])
+        self.assertLess(asked.call_count, 11)
+
+    def test_no_more_reports_than_a_line_can_have(self):
+        self.assertEqual(self.joined((0, {"reports": 999999}), (9,)),
+                         [(0, 999999)])
 
 
 # --------------------------------------------------------------------------
@@ -351,7 +591,8 @@ class PackTests(PackTestCase):
             without[:4] + [credit + ". " + CREDIT] + without[5:9]
             + ["H signs 2"] + without[9:-1] + signs + [""])
         self.assertEqual(self.summary(text)["rider_signs"], {
-            "written": "under 10", "left_out": {
+            "written": "under 10", "joined_with_another": "under 10",
+            "left_out": {
                 "a number that is none": "under 10",
                 "beside no road that fits": "under 10"}})
 
@@ -472,13 +713,13 @@ class PackTests(PackTestCase):
             builder.pack_counts(pack[:pack.rindex(b"S ")])
 
     def test_the_guard_lets_them_come_and_go(self):
-        lines = [line((1077250, 10669550 + number)) for number in range(300)]
-        self.with_signs(*lines)
-        many = builder.pack_counts(self.read("new.wnpack"))
+        self.with_signs(*many(300))
+        self.assertEqual(len(self.lines("new.wnpack", "S ")), 300)
+        full = builder.pack_counts(self.read("new.wnpack"))
         self.build(small_map())
         none = builder.pack_counts(self.read("new.wnpack"))
-        self.assertEqual(builder.shrink_problems(many, none), [])
-        self.assertEqual(builder.shrink_problems(none, many), [])
+        self.assertEqual(builder.shrink_problems(full, none), [])
+        self.assertEqual(builder.shrink_problems(none, full), [])
 
     def test_the_apps_that_do_not_know_them_yet(self):
         self.build(small_map(), out="without.wnpack")
@@ -504,11 +745,11 @@ class PackTests(PackTestCase):
         osm = small_map()
         lines = []
         for number in range(50):
-            place = 1077250 + 100 * number, 10669800
+            place = 1077350 + 100 * number, 10669800
             osm.road(100 + number, [spot(0, -10, place), spot(0, 990, place)],
                      {"highway": "residential"})
-            lines += [line((place[0], place[1] + 9 * step))
-                      for step in range(100)]
+            lines += [line((place[0], place[1] + 9 * step),
+                           kmh=50 + 10 * (step % 2)) for step in range(100)]
         self.build(osm, out="without.wnpack")
         code, text = self.with_signs(*lines, osm=osm)
         self.assertEqual(code, 0, text)
@@ -590,14 +831,16 @@ class RoadsAroundTests(HourTestCase):
         self.assertIn("no signs of riders: no answer: HTTP Error 404",
                       self.text)
         base = self.published()
-        # Two signs close to each other, so the pieces around them touch.
+        # Signs close to each other, so the pieces around them touch. Two say
+        # the same: somebody has tapped later.
         self.hand_out(line(), line(HOAN_KIEM), line(kmh="fast"),
-                      line((1077260, 10669600), kind="town"))
-        self.assertEqual(self.run_at(1), ["S 0 50 1077250 10669800 90 1 1",
+                      line((1077260, 10669600), kind="town"),
+                      line((1077240, 10669990), reports=2))
+        self.assertEqual(self.run_at(1), ["S 0 50 1077250 10669800 90 1 3",
                                           "S 1 0 1077260 10669600 90 0 1"])
         self.assertNotIn("::warning::", self.text)
         changes = self.published("vn.wnchanges")
-        self.assertIn(b"\nS 0 50 1077250 10669800 90 1 1\n", changes)
+        self.assertIn(b"\nS 0 50 1077250 10669800 90 1 3\n", changes)
         self.assertEqual(pack_changes.Changes(changes).apply(base),
                          self.published())
         # The road itself is not there: nobody has told its limit to the map.
@@ -637,8 +880,7 @@ class ServerTests(HourTestCase):
         signs = self.run_at(0)
         self.assertEqual(len(signs), 1)
         whole = listing(line(kmh=60))
-        flood = listing(*[line((1077250, 10669550 + number))
-                          for number in range(501)])
+        flood = listing(*many(501))
         for hour, (answer, reason) in enumerate((
                 (404, "HTTP Error 404"), (503, "HTTP Error 503"),
                 (SORRY, "it does not begin with"), (b"", "not begin with"),
@@ -721,14 +963,14 @@ class ServerTests(HourTestCase):
 
     def test_they_come_and_go(self):
         """All at once, and no guard holds back the rest."""
-        lines = [line((1077250, 10669550 + number)) for number in range(400)]
+        lines = many(400)
         for hour, count in enumerate((400, 0, 400, 3)):
             self.hand_out(*lines[:count])
             self.assertEqual(len(self.run_at(hour)), count)
             self.assertNotIn("::warning::", self.text)
 
     def test_a_flood_waits_for_somebody_who_looks(self):
-        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        lines = many(501)
         self.hand_out(*lines[:50])
         self.assertEqual(len(self.run_at(0)), 50)
         self.hand_out(*lines)
@@ -750,7 +992,7 @@ class ServerTests(HourTestCase):
     def test_an_empty_hour_does_not_lock_the_signs_out(self):
         """The server has nothing for an hour, or lost most of it, and then all
         is there again. That is no flood."""
-        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        lines = many(501)
         for few in (0, 50):
             for hour, count in enumerate((501, few, few, 501)):
                 self.hand_out(*lines[:count])
@@ -760,7 +1002,7 @@ class ServerTests(HourTestCase):
     def test_how_long_a_long_list_is_remembered(self):
         """For 14 days, whatever came after it."""
         path = self.path("signs.tsv")
-        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        lines = many(501)
         for last, expected in ((14, 501), (14.1, 3)):
             for day, count in ((0, 501), (7, 3), (13, 3), (last, 501)):
                 self.hand_out(*lines[:count])

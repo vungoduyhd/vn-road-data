@@ -24,6 +24,12 @@ Strangers have written what is in the list, so nothing is taken on trust:
     is not taken. The list of the hour before stays then, for up to 14 days.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
+
+Riders tap when they have passed a sign, up to some hundred metres behind it.
+So signs that say the same, on one road and in one direction, within 400 m and
+with nothing else between them, become one: at the place where one meets the
+first of them, with the reports of all.
+
 The log of the job is public. It says roughly how many signs were left out and
 why, but never where one of them stands. The exact numbers would tell the hour
 in which one came, see about(). In an hour in which nothing else is new the size
@@ -32,6 +38,8 @@ of the changes in the log still does.
 Python 3.12, standard library only.
 """
 
+import bisect
+import collections
 import http.client
 import math
 import os
@@ -71,6 +79,14 @@ FITS_DEGREES = 40.0
 CELL = 100                       # 1e-5 degrees, about 110 m
 PIECE = 500                      # the pieces of the map around the signs
 AROUND = 400                     # they reach at least so far, about 440 m
+JOIN_M = 400.0                   # so far along the road signs become one
+# How a road goes on, as the app has it in SeenSign.swift: a sign counts up to
+# there, so what stands behind it has to stay.
+CORNER_DEGREES = 50.0
+OTHER_KIND_DEGREES = 30.0        # so much straighter has another kind to be
+LOOK_M = 15.0                    # a single piece may point anywhere
+BEND_M = 80.0                    # shorter ones may lead to the other side
+CARS_FOR_ALL = 50                # up to here motorbikes heed a sign for cars
 # What one can ride on. Many alleys are drawn as paths.
 ROADS = frozenset((
     "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
@@ -319,8 +335,21 @@ def roads_of(source):
             yield tags, [source.positions.get(node) for node in nodes]
 
 
+def known_parts(line):
+    """The pieces of a road without a gap, and no place twice in a row."""
+    part = []
+    for place in line + [None]:
+        if place is None:
+            if len(part) > 1:
+                yield part
+            part = []
+        elif not part or part[-1] != place:
+            part.append(place)
+
+
 def metres_beside(place, start, end):
-    """Distance of a place from a straight piece of a road."""
+    """(distance of a place from a straight piece of a road, which share of the
+    piece lies before it)."""
     north = math.radians(1.0) * turn_signs.EARTH_RADIUS_M
     east = north * math.cos(math.radians(place[0]))
     ax, ay = (start[1] - place[1]) * east, (start[0] - place[0]) * north
@@ -328,48 +357,240 @@ def metres_beside(place, start, end):
     length = dx * dx + dy * dy
     share = (min(1.0, max(0.0, -(ax * dx + ay * dy) / length)) if length
              else 0.0)
-    return math.hypot(ax + share * dx, ay + share * dy)
+    return math.hypot(ax + share * dx, ay + share * dy), share
 
 
-def stands_beside(sign, start, end, direction):
-    """Whether the sign counts for those who ride on this piece of a road.
-    direction is 1, -1 or 0, see turn_signs.direction_of."""
-    ahead = abs(turn_signs.turn_between(turn_signs.bearing(start, end),
-                                        sign[4]))
-    if not ((direction >= 0 and ahead <= FITS_DEGREES)
-            or (direction <= 0 and 180.0 - ahead <= FITS_DEGREES)):
-        return False
-    return metres_beside((sign[2] / 1e5, sign[3] / 1e5), start,
-                         end) <= BESIDE_M
+def step_of(sign, bearing, direction):
+    """1 when a sign counts for those who ride as this piece of a road is drawn,
+    -1 for those who ride against that, 0 for nobody there. direction is 1, -1
+    or 0, see turn_signs.direction_of."""
+    ahead = abs(turn_signs.turn_between(bearing, sign[4]))
+    if direction >= 0 and ahead <= FITS_DEGREES:
+        return 1
+    if direction <= 0 and 180.0 - ahead <= FITS_DEGREES:
+        return -1
+    return 0
+
+
+def cells_around(sign, size):
+    """The cell of a grid in which it stands, and the eight around that."""
+    row, column = sign[2] // size, sign[3] // size
+    return [(row + i, column + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+
+
+def words_of(sign):
+    """What it says and for whom: the kind, the number and the vehicle."""
+    return sign[0], sign[1], sign[5]
 
 
 def beside_a_road(signs, roads):
-    """The signs that stand beside one of the roads, in the same order. roads:
-    (tags, positions), a position of None is not known."""
-    waiting = {}
+    """({sign: (lane, metres from its beginning)}, the Lanes) of the signs that
+    stand beside one of the roads: each belongs to the nearest one that fits.
+    roads: (tags, positions), a position of None is not known."""
+    waiting, alike = {}, collections.Counter()
     for sign in signs:
-        row, column = sign[2] // CELL, sign[3] // CELL
-        for near in ((row + i, column + j) for i in (-1, 0, 1)
-                     for j in (-1, 0, 1)):
-            waiting.setdefault(near, []).append(sign)
-    found = set()
+        alike[words_of(sign), sign[2] // PIECE, sign[3] // PIECE] += 1
+        for cell in cells_around(sign, CELL):
+            waiting.setdefault(cell, []).append(sign)
+    # The roads between two signs that may become one are needed as well.
+    needed = set()
+    for sign in signs:
+        cells = cells_around(sign, PIECE)
+        if sum(alike[(words_of(sign),) + cell] for cell in cells) > 1:
+            needed.update(cells)
+    lanes, nearest = Lanes(), {}
     for tags, line in roads:
         if tags.get("highway") not in ROADS:
             continue
         direction = turn_signs.direction_of(tags)
-        for start, end in zip(line, line[1:]):
-            if start is None or end is None or start == end:
-                continue
-            rows, columns = [
-                range(math.floor(min(a, b) * 1e5) // CELL,
-                      math.floor(max(a, b) * 1e5) // CELL + 1)
-                for a, b in zip(start, end)]
-            for cell in ((row, column) for row in rows for column in columns):
-                for sign in waiting.get(cell, ()):
-                    if sign not in found and stands_beside(sign, start, end,
-                                                           direction):
-                        found.add(sign)
-    return [sign for sign in signs if sign in found]
+        for part in known_parts(line):
+            number = lanes.add(tags, part) if any(
+                (math.floor(lat * 1e5) // PIECE, math.floor(lon * 1e5) // PIECE)
+                in needed for lat, lon in (part[0], part[-1])) else None
+            for index, (start, end) in enumerate(zip(part, part[1:])):
+                rows, columns = [
+                    range(math.floor(min(a, b) * 1e5) // CELL,
+                          math.floor(max(a, b) * 1e5) // CELL + 1)
+                    for a, b in zip(start, end)]
+                here = set()
+                for cell in ((row, column) for row in rows
+                             for column in columns):
+                    here.update(waiting.get(cell, ()))
+                bearing = turn_signs.bearing(start, end) if here else None
+                for sign in here:
+                    step = step_of(sign, bearing, direction)
+                    if not step:
+                        continue
+                    beside, share = metres_beside(
+                        (sign[2] / 1e5, sign[3] / 1e5), start, end)
+                    if beside <= BESIDE_M and (sign not in nearest or
+                                               beside < nearest[sign][0]):
+                        if number is None:
+                            number = lanes.add(tags, part)
+                        nearest[sign] = beside, (number, step), index, share
+    return {sign: (lane, lanes.metres_along(lane, index, share))
+            for sign, (_, lane, index, share) in nearest.items()}, lanes
+
+
+# --------------------------------------------------------------------------
+# Along the road
+# --------------------------------------------------------------------------
+
+class Lanes(object):
+    """Roads, and how one goes on into the next. A lane is (number of the road,
+    1 for those who ride as it is drawn or -1 for those who come the other way).
+    """
+
+    def __init__(self):
+        self.roads = []          # (tags, positions)
+        self.ends = {}           # position -> lanes that would begin there
+        self._metres = {}
+
+    def add(self, tags, line):
+        self.roads.append((tags, line))
+        number = len(self.roads) - 1
+        if line[0] != line[-1]:
+            self.ends.setdefault(line[0], []).append((number, 1))
+            self.ends.setdefault(line[-1], []).append((number, -1))
+        return number
+
+    def line(self, lane):
+        return self.roads[lane[0]][1][::lane[1]]
+
+    def metres(self, lane):
+        """From the beginning to each of the places of the lane."""
+        if lane not in self._metres:
+            gone, line = [0.0], self.line(lane)
+            for start, end in zip(line, line[1:]):
+                gone.append(gone[-1] + turn_signs.metres(start, end))
+            self._metres[lane] = gone
+        return self._metres[lane]
+
+    def metres_along(self, lane, index, share):
+        """To a place on a piece, both counted as the road is drawn."""
+        gone = self.metres((lane[0], 1))
+        there = gone[index] + share * (gone[index + 1] - gone[index])
+        return there if lane[1] == 1 else gone[-1] - there
+
+    def is_open(self, lane):
+        return turn_signs.direction_of(self.roads[lane[0]][0]) in (0, lane[1])
+
+    def bend(self, lane, other):
+        """How little the other lane looks like the same road behind this one,
+        in degrees, None when it is another road."""
+        kinds = [self.roads[number][0]["highway"] for number, _ in (lane, other)]
+        if lane[0] == other[0] or (kinds[0].endswith("_link")
+                                   != kinds[1].endswith("_link")):
+            return None
+        back, line = self.line(lane)[::-1], self.line(other)
+        coming = turn_signs.bearing(turn_signs.point_along(back, LOOK_M),
+                                    back[0])
+        going = [turn_signs.bearing(line[0],
+                                    turn_signs.point_along(line, LOOK_M))]
+        if self.metres(other)[-1] < BEND_M:
+            going.append(turn_signs.bearing(*line[-2:]))
+        turned = max(abs(turn_signs.turn_between(coming, one))
+                     for one in going)
+        if turned > CORNER_DEGREES:
+            return None
+        return turned + OTHER_KIND_DEGREES * (kinds[0] != kinds[1])
+
+    def goes_on(self, lane):
+        """The lane with which the same road goes on, None where it ends. Seen
+        from there this one has to be the road one comes from as well: where two
+        roads run into one, only one of them goes on."""
+        def best(pairs):
+            bends = [(self.bend(*pair), pair) for pair in pairs]
+            return min((one for one in bends if one[0] is not None),
+                       default=(None, None))[1]
+
+        node = self.line(lane)[-1]
+        away = [other for other in self.ends.get(node, ())
+                if self.is_open(other)]
+        there = [(number, -step) for number, step in self.ends.get(node, ())
+                 if self.is_open((number, -step))]
+        pair = best([(lane, other) for other in away])
+        if pair is None or pair != best([(one, pair[1]) for one in there]):
+            return None
+        return pair[1]
+
+
+def has_corner(line, metres, start, end):
+    """Whether a line turns a corner between two of its places, in metres."""
+    def bearing_at(place):
+        index = min(bisect.bisect_right(metres, place), len(line) - 1)
+        return turn_signs.bearing(line[index - 1], line[index])
+
+    return any(abs(turn_signs.turn_between(
+        bearing_at(max(start, start + 10.0 * number - LOOK_M)),
+        bearing_at(min(end, start + 10.0 * number + LOOK_M)))) > CORNER_DEGREES
+        for number in range(int((end - start) / 10.0) + 1))
+
+
+def rows_of(places, lanes):
+    """The signs along each road: ([(metres, sign)] as one meets them, places of
+    the road, metres to each of these places)."""
+    on_lane = {}
+    for sign, (lane, metres) in places.items():
+        on_lane.setdefault(lane, []).append((metres, sign))
+    after = {}                   # lane -> the lanes up to the next with signs
+    for lane, row in on_lane.items():
+        path, left = [lane], JOIN_M + max(row)[0] - lanes.metres(lane)[-1]
+        while left >= 0.0:
+            here = lanes.goes_on(path[-1])
+            if here is None:
+                break
+            path.append(here)
+            if here in on_lane:
+                after[lane] = path[1:]
+                break
+            left -= lanes.metres(here)[-1]
+    # Where all roads lead in a circle, one of them has to be the first.
+    inside = set(path[-1] for path in after.values())
+    done = set()
+    for lane in sorted(on_lane, key=lambda lane: (lane in inside, lane)):
+        row, line, metres = [], [], [0.0]
+        path = [lane]
+        while path and path[-1] not in done:
+            done.add(path[-1])
+            for here in path:
+                gone = metres[-1]
+                row += [(gone + one, sign) for one, sign in sorted(
+                    on_lane.get(here, ()))]
+                line += lanes.line(here)[bool(line):]
+                metres += [gone + one for one in lanes.metres(here)[1:]]
+            path = after.get(path[-1])
+        if row:
+            yield row, line, metres
+
+
+def counts_for(sign, vehicle):
+    """Whether these riders heed a sign, see "What the app does with it" in the
+    contract: one for cars counts for motorbikes when it is low enough."""
+    return (sign[5] == vehicle or VEHICLES["all"] in (sign[5], vehicle)
+            or (sign[5] == VEHICLES["car"] and sign[1] <= CARS_FOR_ALL))
+
+
+def join_along(places, lanes):
+    """The signs, sorted, one for all that say the same within JOIN_M of the
+    first one, up to a corner or a sign that says something else to them."""
+    lines = []                   # [sign, metres, reports]
+    for row, line, metres in rows_of(places, lanes):
+        first, before = {}, row[0][0]
+        for here, sign in row:
+            if here - before > JOIN_M or has_corner(line, metres, before,
+                                                    here):
+                first = {}
+            before = here
+            words = words_of(sign)
+            if words not in first or here - first[words][1] > JOIN_M:
+                first[words] = [sign, here, 0]
+                lines.append(first[words])
+            first[words][2] += sign[6]
+            first = {other: one for other, one in first.items() if
+                     other[:2] == words[:2] or not counts_for(sign, other[2])}
+    return sorted(sign[:6] + (min(reports, MOST_REPORTS),)
+                  for sign, _, reports in lines)
 
 
 def signs_for_pack(path, sources):
@@ -377,9 +598,13 @@ def signs_for_pack(path, sources):
     files with the roads. Raises OSError or NotAList."""
     with open(path, "rb") as handle:
         signs, left_out = read_list(handle.read())
-    beside = beside_a_road(signs, (road for source in sources
-                                   for road in roads_of(source)))
-    if len(beside) < len(signs):
-        left_out["beside no road that fits"] = len(signs) - len(beside)
-    return beside, {"written": about(len(beside)), "left_out": {
-        reason: about(count) for reason, count in left_out.items()}}
+    places, lanes = beside_a_road(signs, (road for source in sources
+                                          for road in roads_of(source)))
+    if len(places) < len(signs):
+        left_out["beside no road that fits"] = len(signs) - len(places)
+    joined = join_along(places, lanes)
+    return joined, {
+        "written": about(len(joined)),
+        "joined_with_another": about(len(places) - len(joined)),
+        "left_out": {reason: about(count)
+                     for reason, count in left_out.items()}}

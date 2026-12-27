@@ -312,7 +312,9 @@ it. They have said yes to that, and nothing here leads back to one of them.
     in which it counts.
   * vehicle is 1 when riders have read it for motorbikes, 2 for cars, 0 where a
     built up area begins or ends: that counts for all of them.
-  * reports tells on how many days somebody has sent it.
+  * reports tells on how many days somebody has sent it. Riders tap at different
+    places behind a sign. What they have written down along 400 m of a road is one
+    line, and its reports are added up.
 S lines are sorted by their numbers, from the first one to the last. Without any
 of them the line "H signs" is not there either, and with them the attribution
 line names the riders, too. rider_signs.py tells what is left out.

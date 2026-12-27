@@ -45,7 +45,8 @@ với tệp đang đăng: số điểm, số đoạn đường, số biển cấ
 nào không đạt thì giữ nguyên tệp đang đăng, giờ sau làm lại.
 
 Danh sách biển do người dùng NaviTap ghi cũng được lấy lại mỗi giờ. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không
-đúng hướng của con đường thì bỏ. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất, tối đa 14 ngày.
+đúng hướng của con đường thì bỏ. Người ta thường bấm khi đã đi qua biển một đoạn, nên cùng một chiều đường, trong vòng 400 m mà
+ghi cùng một số thì gộp thành một biển, đặt ở chỗ gặp trước. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất, tối đa 14 ngày.
 
 GitHub hay bỏ qua lịch hẹn giờ, nên mỗi lượt tự gọi lượt sau: xong việc thì chờ 55 phút rồi mở lượt mới, một giờ sau nữa thì kiểm
 tra xem lượt đó còn chạy không. Thời gian chờ là "wait timer" của môi trường `next-hour` (Settings, Environments). Ai chép kho này
@@ -60,7 +61,7 @@ chạy lại, và GitHub chỉ gửi email báo lỗi cho lượt chạy theo l�
 | `Tools/turn_signs.py` | Đọc biển cấm rẽ trên OpenStreetMap: ở đâu, cấm xe gì, giờ nào |
 | `Tools/published_limits.py` | Tìm trên bản đồ những đoạn đường có số do cơ quan chức năng công bố |
 | `Tools/pack_changes.py` | Tạo phần vừa đổi. Định dạng cũng ghi ở đầu mã |
-| `Tools/rider_signs.py` | Lấy danh sách biển do người dùng NaviTap ghi, bỏ dòng sai và biển không nằm bên đường nào |
+| `Tools/rider_signs.py` | Lấy danh sách biển do người dùng NaviTap ghi, bỏ dòng sai và biển không nằm bên đường nào, gộp các lần ghi cùng một biển |
 | `Tools/cameras/` | Bảng camera phạt nguội và nguồn của từng danh sách |
 | `Tools/limits/` | Bảng giới hạn tốc độ do cơ quan chức năng công bố và nguồn của từng số |
 | `Tools/tests/` | Bài kiểm tra. Sửa công cụ hoặc bảng camera thì phải đạt hết mới được đăng |
