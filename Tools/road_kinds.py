@@ -647,8 +647,8 @@ def inside(place, box):
 def has_lanes_with_signs(place, divided):
     """True for a road with a median around Ho Chi Minh City: there the motorbikes have signs of their own.
 
-    Of nine such roads the numbers for the lane of the motorbikes have been published (QL.1, QL.13, QL.22, Rừng Sác, Nguyễn Văn Linh, Võ Văn
-    Kiệt ...): 50 or 60 on each of them, also between fields and where the cars have 80. The map only knows the number of the cars.
+    Of ten such roads the numbers for the lane of the motorbikes have been published (QL.1, QL.13, QL.22, Rừng Sác, Nguyễn Văn Linh, Võ Văn
+    Kiệt ...): 50 or 60 on each of them, also far from any house and where the cars have 80. The map mostly knows the number of the cars.
     """
     return bool(divided) and inside(place, CITY)
 
