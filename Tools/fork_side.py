@@ -37,6 +37,7 @@ OFF_M = 20.0                     # a route that far from a line has left it
 CORNER = 35.0                    # degrees between the route and the way up: a real turn
 CLOSER_M = 3.0                   # so much nearer to one line than to the other, on average, and more where the maps differ more
 SHARE = 0.5                      # the same as a share of the distance of the two lines
+STILL_UP = 0.25                  # and that share has to be left when the offset of the whole map is taken away
 SAMPLES_MIN = 4                  # of STEP_M each
 TURNS = frozenset((-8, -3, -2, -1, 1, 2, 3, 6, 8))
 KEEPS = frozenset((-7, 7))
@@ -190,7 +191,7 @@ def side_of(route, start, fork):
         # fork is taken away once, and an "up" that does not outlive that is none. The other answer is not asked: the
         # other map often lets its lane leave some metres earlier, and then the route is beside the fork by right.
         if closer >= needed and share >= SHARE:
-            if share_without_offset(route, start, fork, len(samples)) < 0.0:
+            if share_without_offset(route, start, fork, len(samples)) < STILL_UP:
                 return NOT_SURE, "the whole map is off"
             return UP, "it lies on the way up"
         if closer <= -needed and share <= -SHARE:
