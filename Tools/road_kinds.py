@@ -546,6 +546,7 @@ SHOPS_WIDE = base.SURROUNDINGS.index("shops wide")
 BUILT_UP_LAND = base.SURROUNDINGS.index("built up land near")
 GREEN_LAND = base.SURROUNDINGS.index("green land near")
 COMMUNE = base.SURROUNDINGS.index("commune")
+ROOFS_WIDE = base.ROOFS.index("roofs wide")
 WARD = "@"                       # the letter of a ward there
 
 # What speaks for "built up", in the scale of a logarithm of the odds, for every 100 m. Fitted on the roads with a posted number, by a
@@ -1030,6 +1031,7 @@ TOWN_CELL = 200                  # 0.002 degrees, about 220 m
 TOWN_WARD_M = 6000               # in a ward, which the law counts as the inner part of a town
 TOWN_CENTRE_M = 8000             # near the middle of a town that is no ward
 TOWN_GROWN_M = 12000             # where the streets of a town run on into the next commune
+TOWN_ROOFS = 1000                # or so many roofs on the square kilometre in a ward, however few of its streets the map knows
 TOWN_FIELDS = 60                 # percent of fields, forest and water beside the roads there, with
 TOWN_HOUSES = 10                 # less than so many percent of built up land: the lanes of a village in what is a ward on paper
 TOWN_STEP_M = 50.0
@@ -1052,32 +1054,35 @@ def built_up_cells(roads, centres):
 
     The small streets are far too many for the file, but the surroundings of the larger roads say how many of them there are.
     Villages are left out, however dense: whether the law counts one as built up is said by the signs at its ends alone. So are
-    wards that are fields and water still.
+    wards that are fields and water still. The roofs count as the streets do: the map knows more of them.
     """
     seen = {}
     for road in roads:
         for index, (start, end) in enumerate(base.stretches(road.length, base.SAMPLE_M)):
             letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]
             if len(letters) == KINDS_AROUND:
-                entry = seen.setdefault(town_cell(road.place((start + end) / 2.0)), [0, 0, 0, 0, 0])
+                entry = seen.setdefault(town_cell(road.place((start + end) / 2.0)), [0, 0, 0, 0, 0, 0])
                 entry[0] += 1
                 for place, kind in enumerate((LANES_WIDE, BUILT_UP_LAND, GREEN_LAND), 2):
                     entry[place] += AMOUNTS[min(63, ord(letters[kind]) - 63)]
                 entry[1] += letters[COMMUNE] == WARD
+                roofs = road.roofs[index * len(base.ROOFS):(index + 1) * len(base.ROOFS)]
+                entry[5] += AMOUNTS[min(63, ord(roofs[ROOFS_WIDE]) - 63)] if len(roofs) == len(base.ROOFS) else 0
     near = {}
     for cell, numbers in seen.items():
         for other in cells_around(cell) + [cell]:
-            entry = near.setdefault(other, [0, 0, 0, 0, 0])
+            entry = near.setdefault(other, [0, 0, 0, 0, 0, 0])
             for place, number in enumerate(numbers):
                 entry[place] += number
     cells, dense = set(), set()
-    for cell, (count, wards, lanes, houses, fields) in near.items():
-        if fields >= TOWN_FIELDS * count and houses < TOWN_HOUSES * count:
+    for cell, (count, wards, lanes, houses, fields, roofs) in near.items():
+        full = roofs >= TOWN_ROOFS * count
+        if fields >= TOWN_FIELDS * count and houses < TOWN_HOUSES * count and not full:
             continue
         if lanes >= TOWN_GROWN_M * count:
             dense.add(cell)
         middle = ((cell[0] + 0.5) * TOWN_CELL, (cell[1] + 0.5) * TOWN_CELL)
-        if wards == count and lanes >= TOWN_WARD_M * count or lanes >= TOWN_CENTRE_M * count and centres.near(middle):
+        if wards == count and (full or lanes >= TOWN_WARD_M * count) or lanes >= TOWN_CENTRE_M * count and centres.near(middle):
             cells.add(cell)
     waiting = list(cells)
     while waiting:

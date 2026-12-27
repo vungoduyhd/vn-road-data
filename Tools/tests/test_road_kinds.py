@@ -610,7 +610,15 @@ class BuiltUpLand(unittest.TestCase):
         for houses, fields, expected in ((0, 90, False), (40, 90, True), (0, 30, True)):
             area = self.area()
             area.lived_in = TOWN[:8] + base.letter(houses) + base.letter(fields) + TOWN[10:]
+            area.roofs = lambda road: NO_HOUSES * len(base.stretches(road.length, base.SAMPLE_M))
             self.assertEqual(kinds.town_cell(at(0, 0)) in self.cells(area), expected, (houses, fields))
+
+    def test_a_ward_full_of_roofs_is_a_town_although_the_map_knows_none_of_its_streets(self):
+        for ground, roofs, expected in (("@", 1300, True), ("@", 700, False), ("A", 1300, False)):
+            area = self.area()
+            area.towns, area.ground = [], ground
+            area.roofs = lambda road, roofs=roofs: (base.letter(200) + base.letter(roofs) + base.letter(100) * 2) * len(base.stretches(road.length, base.SAMPLE_M))
+            self.assertEqual(kinds.town_cell(at(0, 0)) in self.cells(area), expected, (ground, roofs))
 
     def test_a_road_close_beside_a_cell_counts_as_in_it(self):
         edge = at(0, 0)[0] // kinds.TOWN_CELL * kinds.TOWN_CELL
