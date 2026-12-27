@@ -208,6 +208,10 @@ exactly one space:
     P <kind> <lat5> <lon5> <limit> <direction> [<heading> [<expressway>]]
     W <maxspeed> <maxspeedMotorcycle> <oneway> <lanes> <zone> <class> <minLat5> <minLon5> <maxLat5> <maxLon5> <polyline>
 
+A trafficLight is the middle of a junction with lights. A wide junction has
+several of them, so that every light of the map has one within 20 m: the app
+counts a light within 20 m of the ridden line.
+
 lat5, lon5 and the way bounds are round(degrees * 100000). limit is km/h with
 0 = unknown, direction is 0..359 with -1 = unknown: the way the object faces,
 as OpenStreetMap has it. heading is only there for a camera of the police that
@@ -226,6 +230,7 @@ police are in the pack, the attribution line names them, too.
 """
 
 import argparse
+import bisect
 import calendar
 import gzip
 import hashlib
@@ -341,10 +346,17 @@ WAY_PLAN = (
 #   (key, None)          the object has this key, with any value
 #   (key, "value")       the key has exactly this value
 #   (key, ("a", "b"))    the key has one of these values
+#   (key, "*value*")     the value has this text in it. A node can be two
+#                        things at once: "traffic_signals;crossing"
 # The last condition of a rule has to be the one that the fewest objects meet:
 # a filter expression of osmium has no AND, so it carries the last one only.
+CROSSING_RULES = (               # crossings on foot that have lights
+    (("highway", "crossing"), ("crossing", "traffic_signals")),
+    (("highway", "crossing"), ("crossing:signals", "yes")),
+)
 JUNCTION_NODE_RULES = (
-    (("highway", "traffic_signals"),),
+    (("highway", "*traffic_signals*"),),
+) + CROSSING_RULES + (
     (("railway", "level_crossing"),),
     (("barrier", "toll_booth"),),
 )
@@ -391,6 +403,8 @@ CLUSTER_RULES = {
     "speedBump": (25.0, 300.0),
 }
 
+LIGHT_REACH_M = 19.0             # the app looks for a light within 20 m of
+                                 # the road, rounding takes up to 1 m of it
 CAMERA_DEDUPE_M = 30.0
 
 EXPRESSWAY_POINT_M = 3.0         # a point this close to a road stands on it
@@ -542,7 +556,8 @@ def rule_matches(rule, tags):
         if value is None:
             return False
         if isinstance(wanted, str):
-            if value != wanted:
+            if (wanted.strip("*") not in value if wanted.startswith("*")
+                    else value != wanted):
                 return False
         elif wanted is not None and value not in wanted:
             return False
@@ -555,6 +570,8 @@ def overpass_filter(rule):
     for key, wanted in rule:
         if wanted is None:
             parts.append('["%s"]' % key)
+        elif isinstance(wanted, str) and wanted.startswith("*"):
+            parts.append('["%s"~"%s"]' % (key, wanted.strip("*")))
         elif isinstance(wanted, str):
             parts.append('["%s"="%s"]' % (key, wanted))
         else:
@@ -977,10 +994,48 @@ def split_by_diameter(points, members, cap_m):
     return done
 
 
+def middle_of(points):
+    return (math.fsum(lat for lat, _ in points) / len(points),
+            math.fsum(lon for _, lon in points) / len(points))
+
+
+def reach_of(points):
+    """How far the farthest point lies from the middle of them all."""
+    lat, lon = middle_of(points)
+    return max(distance_m(lat, lon, *point) for point in points)
+
+
+def small_groups(points, reach_m):
+    """Groups whose points all lie within reach_m of the middle of theirs.
+
+    The two groups that lie closest together become one as long as any two
+    still can: that leaves few of them.
+    """
+    groups = [[point] for point in points]
+    while True:
+        best = min(((reach_of(one + other), i, j)
+                    for i, one in enumerate(groups)
+                    for j, other in enumerate(groups[:i])),
+                   default=(math.inf, 0, 0))
+        if best[0] > reach_m:
+            return groups
+        groups[best[2]] += groups.pop(best[1])
+
+
+def away_from(points, others, reach_m):
+    """The points that have none of the others within reach_m."""
+    others = sorted(others)
+    span = math.degrees(reach_m / EARTH_RADIUS_M) * 1.001
+    return [(lat, lon) for lat, lon in points if all(
+        distance_m(lat, lon, *other) > reach_m
+        for other in others[bisect.bisect(others, (lat - span,)):
+                            bisect.bisect(others, (lat + span,))])]
+
+
 def cluster_points(points, link_m, cap_m):
     """Cluster (lat, lon) points; returns (clusters, statistics).
 
-    Each cluster is (centroid lat, centroid lon, member count, diameter).
+    Each cluster is (centroid lat, centroid lon, member points, diameter).
     The input order does not influence the result.
     """
     points = sorted(points)
@@ -1004,9 +1059,8 @@ def cluster_points(points, link_m, cap_m):
         stats["largest_component_diameter_m"] = max(
             stats["largest_component_diameter_m"], whole)
         for members, diameter in parts:
-            lat = math.fsum(points[i][0] for i in members) / len(members)
-            lon = math.fsum(points[i][1] for i in members) / len(members)
-            clusters.append((lat, lon, len(members), diameter))
+            inside = [points[i] for i in members]
+            clusters.append(middle_of(inside) + (inside, diameter))
             stats["largest_cluster_nodes"] = max(
                 stats["largest_cluster_nodes"], len(members))
             stats["largest_cluster_diameter_m"] = max(
@@ -1793,6 +1847,7 @@ class PointCollector(object):
         notes = {}
         points = []           # (kind, lat5, lon5, limit, direction)
         cluster_input = dict((kind, []) for kind in CLUSTER_RULES)
+        crossings = []        # with lights, for those who cross on foot
         calming_values = {}
         sign_values = {}
         cameras = []          # [lat, lon, limit, direction]
@@ -1815,9 +1870,13 @@ class PointCollector(object):
                 before["trafficCamera"] += 1
                 points.append(("trafficCamera", e5(lat), e5(lon), 0, -1))
 
-            if highway == "traffic_signals":
+            if "traffic_signals" in [value.strip() for value in
+                                     str(highway or "").split(";")]:
                 bump(raw, "highway=traffic_signals nodes")
                 cluster_input["trafficLight"].append((lat, lon))
+            elif any(rule_matches(rule, tags) for rule in CROSSING_RULES):
+                bump(raw, "highway=crossing nodes with lights")
+                crossings.append((lat, lon))
 
             if tags.get("railway") == "level_crossing":
                 bump(raw, "railway=level_crossing nodes")
@@ -1938,6 +1997,14 @@ class PointCollector(object):
         for lat, lon, limit, direction in cameras:
             points.append(("speedCamera", e5(lat), e5(lon), limit, direction))
 
+        # Most crossings with lights belong to a junction that is known.
+        away = away_from(crossings, cluster_input["trafficLight"],
+                         CLUSTER_RULES["trafficLight"][0])
+        cluster_input["trafficLight"] += away
+        if len(away) < len(crossings):
+            bump(notes, "crossing with lights beside another light (skipped)",
+                 len(crossings) - len(away))
+
         # Clustered kinds: one point per junction, plaza or row of bumps.
         clustering = {}
         for kind in sorted(CLUSTER_RULES):
@@ -1948,8 +2015,15 @@ class PointCollector(object):
             stats["link_m"] = link_m
             stats["diameter_cap_m"] = cap_m
             clustering[kind] = stats
-            for lat, lon, _, _ in clusters:
-                points.append((kind, e5(lat), e5(lon), 0, -1))
+            for lat, lon, members, _ in clusters:
+                places = [(lat, lon)]
+                if (kind == "trafficLight"
+                        and reach_of(members) > LIGHT_REACH_M):
+                    bump(stats, "clusters_with_several_points")
+                    places = [middle_of(group) for group in
+                              small_groups(members, LIGHT_REACH_M)]
+                points += [(kind, e5(lat), e5(lon), 0, -1)
+                           for lat, lon in places]
 
         # Level crossings are written one per node. This only reports how
         # many would merge if the app chose to group double track crossings.

@@ -26,7 +26,7 @@ import urllib.request
 from unittest import mock
 from xml.etree import ElementTree
 
-from pack_support import OsmXml, PackTestCase, builder
+from pack_support import OsmXml, PackTestCase, builder, osmium_selects
 
 import hourly
 import pack_changes
@@ -102,15 +102,6 @@ def _with_references(chosen, everything):
     return result.values()
 
 
-def _matches(element, expression):
-    kind, rule = expression.split("/")
-    if kind != element.tag[0]:
-        return False
-    key, _, values = rule.partition("=")
-    value = builder.element_tags(element).get(key)
-    return value is not None and (not values or value in values.split(","))
-
-
 def fake_osmium(command, *arguments):
     try:
         return _fake_osmium(command, list(arguments))
@@ -151,7 +142,8 @@ def _fake_osmium(command, rest):
         with open(option("--expressions"), encoding="ascii") as handle:
             rules = handle.read().split()
         chosen = [element for element in everything.values()
-                  if any(_matches(element, rule) for rule in rules)]
+                  if osmium_selects(rules, element.tag,
+                                    builder.element_tags(element))]
     else:
         assert command == "extract", command
         assert option("--strategy") == "complete_ways"

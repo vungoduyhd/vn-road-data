@@ -125,7 +125,8 @@ def osmium_selects(expressions, object_type, tags):
     """True when osmium tags-filter would select the object.
 
     Knows the forms <types>/<keys> and <types>/<keys>=<values>, with commas
-    between several keys or values (manual page osmium-tags-filter).
+    between several keys or values, and *<value>* for a text inside a value
+    (manual page osmium-tags-filter).
     """
     for expression in expressions:
         types, rest = expression.split("/", 1)
@@ -133,7 +134,9 @@ def osmium_selects(expressions, object_type, tags):
             continue
         keys, equals, values = rest.partition("=")
         for key in keys.split(","):
-            if key in tags and (not equals or tags[key] in values.split(",")):
+            if key in tags and (not equals or any(
+                    value.strip("*") in tags[key] if value[0] == "*"
+                    else value == tags[key] for value in values.split(","))):
                 return True
     return False
 

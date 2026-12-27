@@ -18,7 +18,11 @@ class FilterTextTests(PackTestCase):
         junctions, alerts = [q for _, q in builder.points_queries()]
         self.assertEqual(junctions, HEAD + (
             '(\n'
-            '  node["highway"="traffic_signals"](area.vn);\n'
+            '  node["highway"~"traffic_signals"](area.vn);\n'
+            '  node["highway"="crossing"]["crossing"="traffic_signals"]'
+            '(area.vn);\n'
+            '  node["highway"="crossing"]["crossing:signals"="yes"]'
+            '(area.vn);\n'
             '  node["railway"="level_crossing"](area.vn);\n'
             '  node["barrier"="toll_booth"](area.vn);\n'
             ');\n'
@@ -47,7 +51,9 @@ class FilterTextTests(PackTestCase):
                             "maxspeed:motorcycle")))
 
     def test_the_osmium_expressions(self):
-        expected = ["n/highway=traffic_signals", "n/railway=level_crossing",
+        expected = ["n/highway=*traffic_signals*",
+                    "n/crossing=traffic_signals", "n/crossing:signals=yes",
+                    "n/railway=level_crossing",
                     "n/barrier=toll_booth", "n/highway=speed_camera",
                     "n/highway=stop", "n/surveillance:zone=traffic",
                     "n/traffic_sign", "n/traffic_calming", "n/hazard",
@@ -72,13 +78,14 @@ class FilterTextTests(PackTestCase):
 
     def test_no_character_that_osmium_would_misread(self):
         # The manual: there is no way to escape "=", "*" and ",". A "#" starts
-        # a comment, "!" before "=" negates, the first "/" ends the type.
+        # a comment, "!" before "=" negates, the first "/" ends the type. "*"
+        # around a value is meant: that is a text inside the value.
         rules = (builder.NODE_RULES + builder.speed_way_rules()
                  + (builder.ENFORCEMENT_RULE,))
         for key, wanted in itertools.chain(*rules):
             values = wanted if isinstance(wanted, tuple) else (wanted or "x",)
             for text in (key,) + values:
-                self.assertRegex(text, r"^[A-Za-z0-9_:]+$")
+                self.assertRegex(text, r"^(\*?)[A-Za-z0-9_:]+\1$")
 
     def test_every_road_class_is_asked_once(self):
         asked = [name for _, classes, _ in builder.WAY_PLAN
@@ -102,7 +109,8 @@ class SameSelectionTests(PackTestCase):
             choices = []
             for key, wanted in rule:
                 values = (("yes", "no", "50") if wanted is None else
-                          wanted if isinstance(wanted, tuple) else (wanted,))
+                          wanted if isinstance(wanted, tuple) else
+                          (wanted.strip("*"),))
                 pairs = [(key, value) for value in values]
                 singles += pairs
                 choices.append(pairs + [

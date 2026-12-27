@@ -60,7 +60,9 @@ class PointTests(PackTestCase):
         osm = OsmXml()
         osm.node(1, 21.0, 105.8, {"highway": "stop"})
         for number, tags in enumerate((
-                {"highway": "crossing", "crossing": "traffic_signals"},
+                {"highway": "crossing", "crossing": "uncontrolled"},
+                {"crossing": "traffic_signals"},        # a cycle track, say
+                {"highway": "no_traffic_signals"},
                 {"man_made": "surveillance", "surveillance:zone": "town"},
                 {"surveillance:zone": "traffic"},
                 {"traffic_calming": "island"},
@@ -75,16 +77,65 @@ class PointTests(PackTestCase):
 
     def test_signals_of_one_junction_become_one_light(self):
         osm = OsmXml()
-        # A square of 22 m, one more signal 33 m from its corner (linked) and
-        # one 56 m beyond that (more than 45 m: a light of its own).
+        # A square of 22 m and one more signal 56 m from it: more than 45 m,
+        # so that is a light of its own.
         for number, (lat, lon) in enumerate((
                 (21.0000, 105.8000), (21.0002, 105.8000), (21.0000, 105.8002),
-                (21.0002, 105.8002), (21.0005, 105.8001), (21.0010, 105.8001)),
-                1):
+                (21.0002, 105.8002), (21.0007, 105.8001)), 1):
             osm.node(number, lat, lon, {"highway": "traffic_signals"})
         self.assertEqual(self.points_of(osm), [
-            "P trafficLight 2100018 10580010 0 -1",
-            "P trafficLight 2100100 10580010 0 -1"])
+            "P trafficLight 2100010 10580010 0 -1",
+            "P trafficLight 2100070 10580010 0 -1"])
+
+    def test_a_wide_junction_has_a_light_near_every_signal(self):
+        """The app takes a light within 20 m of the ridden line, and at such a
+        junction nobody comes that close to the middle."""
+        osm = OsmXml()
+        # Two signals beside each other at each of four stop lines, 44 m
+        # from the middle and so no more than 45 m from the next.
+        step = 1.0 / DEGREE_M
+        east = step / math.cos(math.radians(21.0))
+        signals = [(21.0 + n * step, 105.8 + e * east) for n, e in (
+            (44, 0), (44, 8), (-44, 0), (-44, -8), (0, 44), (-8, 44), (0, -44),
+            (8, -44), (0, 0))]
+        for number, (lat, lon) in enumerate(signals, 1):
+            osm.node(number, lat, lon, {"highway": "traffic_signals"})
+        code, text = self.build(osm, "--only", "points")
+        self.assertEqual(code, 0, text)
+        stats = self.summary(text)["points"]["clustering"]["trafficLight"]
+        self.assertEqual((stats["clusters"],
+                          stats["clusters_with_several_points"]), (1, 1))
+        lights = [(int(line.split()[2]) / 1e5, int(line.split()[3]) / 1e5)
+                  for line in self.lines("new.wnpack", "P trafficLight")]
+        self.assertEqual(len(lights), 5)
+        for signal in signals:
+            self.assertLess(min(builder.distance_m(*signal, *light)
+                                for light in lights), 20.0)
+
+    def test_a_node_that_is_a_light_and_something_else(self):
+        for value in ("traffic_signals;crossing", "crossing; traffic_signals"):
+            osm = OsmXml()
+            osm.node(1, 21.0, 105.8, {"highway": value})
+            self.assertEqual(self.points_of(osm),
+                             ["P trafficLight 2100000 10580000 0 -1"], value)
+
+    def test_crossings_with_lights_away_from_the_known_ones(self):
+        osm = OsmXml()
+        step = 1.0 / DEGREE_M
+        osm.node(1, 21.0, 105.8, {"highway": "traffic_signals"})
+        osm.node(2, 21.0 + 44.8 * step, 105.8,
+                 {"highway": "crossing", "crossing": "traffic_signals"})
+        osm.node(3, 21.0 - 45.2 * step, 105.8,
+                 {"highway": "crossing", "crossing": "traffic_signals"})
+        # The two halves of one crossing over a wide road.
+        osm.node(4, 21.1, 105.8, {"highway": "crossing",
+                                  "crossing:signals": "yes"})
+        osm.node(5, 21.1002, 105.8, {"highway": "crossing",
+                                     "crossing": "traffic_signals"})
+        self.assertEqual(self.points_of(osm), [
+            "P trafficLight 2099959 10580000 0 -1",
+            "P trafficLight 2100000 10580000 0 -1",
+            "P trafficLight 2110010 10580000 0 -1"])
 
     def test_booths_and_bumps_are_grouped_with_distances_of_their_own(self):
         osm = OsmXml()
@@ -126,10 +177,14 @@ class PointTests(PackTestCase):
                         # Each is linked to the next, but no group is wider
                         # than 300 m: these rows are 299.7 and 300.3 m long.
                         (16, 19.98, 1), (16, 20.02, 2)):
-                    points = self.points_of(
-                        self.row(tags, count, step * north, step * east))
-                    self.assertEqual(len(points), expected,
-                                     (tags, north, east, step))
+                    code, text = self.build(
+                        self.row(tags, count, step * north, step * east),
+                        "--only", "points")
+                    self.assertEqual(code, 0, text)
+                    groups = self.summary(text)["points"]["clustering"]
+                    self.assertEqual(
+                        sum(kind["clusters"] for kind in groups.values()),
+                        expected, (tags, north, east, step))
 
     def test_a_long_row_is_cut_in_the_middle(self):
         step = 20.0 / DEGREE_M
