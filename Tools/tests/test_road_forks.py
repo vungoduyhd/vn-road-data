@@ -134,6 +134,36 @@ class Forks(unittest.TestCase):
         town.road([(0, 0), (100, -40), (400, -160)], cls=SECONDARY, name="Đường Khác")
         self.assertEqual(town.find(), [])
 
+    def test_a_canal_just_before_the_overpass(self):
+        """Both ways cross the canal on bridges of their own, and only behind it one of them goes up."""
+        town = Town()
+        town.road([(-300, 0), (0, 0)], name="Đường Lớn")
+        town.road([(0, 0), (60, 0)], name="Đường Lớn")
+        town.road([(60, 0), (100, 0)], name="Cầu vượt Ngã Tư", flags=BRIDGE)
+        town.road([(100, 0), (160, 0)], name="Cầu vượt Ngã Tư")
+        town.road([(160, 0), (460, 0)], name="Cầu vượt Ngã Tư", flags=BRIDGE)
+        town.road([(0, 0), (30, -9), (60, -9)], name="Đường Lớn")
+        town.road([(60, -9), (100, -9)], name="Cầu Mới", flags=BRIDGE)
+        town.road([(100, -9), (700, -9)], name="Đường Lớn")
+        found = town.find()
+        self.assertEqual([(fork.point, round(fork.meters, -1), round(fork.run, -1)) for fork in found], [(at(0, 0), 160, 300)])
+        town.ways[2].points = [at(60, 0), at(140, 0)]
+        town.ways[3].points = [at(140, 0), at(160, 0)]
+        self.assertEqual(town.find(), [])
+
+    def test_a_lane_that_leaves_before_an_overpass_is_the_way_not_to_take_it(self):
+        def town_of(name, cls=SECONDARY, far=250):
+            town = Town()
+            town.road([(-300, 0), (0, 0)], name="Đường Lớn")
+            town.road([(0, 0), (far, 0)], name="Đường Lớn")
+            town.road([(far, 0), (far + 200, 0)], name=name, flags=BRIDGE)
+            town.road([(0, 0), (100, -40), (400, -160)], cls=cls, name="Đường Khác")
+            return town
+        self.assertEqual(len(town_of("Cầu vượt Đường Sắt").find()), 1)
+        self.assertEqual(town_of("Cầu Kênh").find(), [])
+        self.assertEqual(town_of("Cầu vượt Đường Sắt", cls=RESIDENTIAL).find(), [])
+        self.assertEqual(town_of("Cầu vượt Đường Sắt", far=400).find(), [])
+
     def test_two_bridges_side_by_side_are_no_choice(self):
         town = Town()
         overpass(town)
@@ -341,7 +371,44 @@ class Sides(unittest.TestCase):
         every = side.answers_for(line, index)
         self.assertEqual([answer for _, _, answer, _ in every], [side.UP, side.UP])
         one = side.one_for_each_bridge(every)
-        self.assertEqual([(int(round(metre)), answer) for metre, _, answer, _ in one], [(300, side.UP)])
+        self.assertEqual([(round(metre, -1), answer) for metre, _, answer, _ in one], [(150, side.UP)])
+
+    def test_a_small_street_before_the_bridge_leaves_the_word_to_the_real_fork(self):
+        second = (self.item[0], at(-150, 0), 90, 210, forks.SIDE_STREET, self.item[5], [at(-150, 0), at(500, 0)],
+                  [at(-150, 0), at(-120, -12), at(400, -12)], 200)
+        every = side.answers_for(side.Line([at(-300, 0), at(700, 0)]), side.Index([self.item, second]))
+        self.assertEqual([int(round(item[0])) for item in side.one_for_each_bridge(every)], [300])
+
+    def test_a_route_that_ends_on_the_ramp_was_never_up(self):
+        self.assertEqual(self.answer([(-300, 0), (85, 0)]), [side.NOT_SURE])
+        self.assertEqual(self.answer([(-300, 0), (120, 0)]), [side.UP])
+
+    def test_keep_right_farther_up_the_ramp_takes_up_back(self):
+        """The other map lets its lane leave later than ours."""
+        self.assertEqual(self.answer([(-300, 0), (700, 0)], [(7, 350.0, "")]), [side.NOT_SURE])
+        self.assertEqual(self.answer([(-300, 0), (700, 0)], [(-7, 350.0, "")]), [side.UP])
+
+    def test_nobody_turns_in_the_middle_of_a_long_overpass(self):
+        long = self.item[:6] + ([at(0, 0), at(900, 0)], [at(0, 0), at(30, -10), at(900, -10)], 600)
+        line, told = [(-300, 0), (900, 0)], [(-2, 660.0, "Đường Ngang")]
+        self.assertEqual(self.answer(line, told, item=long), [side.NOT_SURE])
+        self.assertEqual(self.answer(line, told, item=(forks.WATER,) + long[1:]), [side.UP])
+
+    def test_the_lane_of_a_map_that_is_off_lies_on_our_ramp(self):
+        self.assertEqual(self.answer([(-300, 6), (0, 6), (30, -1), (370, -1), (400, 6)]), [side.NOT_SURE])
+
+    def test_every_instruction_has_one_point_more_than_it_says(self):
+        line = side.Line([at(east, 0) for east in (0, 100, 200, 300, 400, 500, 600)])
+        told = [{"sign": 0, "interval": [0, 1], "distance": 200.0}, {"sign": 2, "interval": [1, 1], "distance": 100.0},
+                {"sign": -2, "interval": [1, 3], "distance": 300.0}, {"sign": 4, "interval": [3, 3], "distance": 0.0}]
+        self.assertEqual([int(round(metre)) for metre in side.begins_of(line, told)], [0, 200, 300, 600])
+        by_the_book = [{"sign": 0, "interval": [0, 2], "distance": 200.0}, {"sign": 2, "interval": [2, 6], "distance": 400.0},
+                       {"sign": 4, "interval": [6, 6], "distance": 0.0}]
+        self.assertEqual([int(round(metre)) for metre in side.begins_of(line, by_the_book)], [0, 200, 600])
+        for item in told:
+            item["interval"] = [0, 0]
+        self.assertEqual([int(round(metre)) for metre in side.begins_of(line, told)], [0, 200, 300, 600])
+        self.assertEqual(side.begins_of(line, told[:2]), [])
 
 
 if __name__ == "__main__":

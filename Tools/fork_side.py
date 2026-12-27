@@ -44,6 +44,7 @@ TURN_FROM_M = 15.0               # a turn that close to the fork may be the one 
 RAMP_M = 200.0                   # farther up a long bridge may have ramps of its own
 ON_OUR_LINE_M = 1.5              # a fork that lies on one of our own lines, both come from the same map
 BESIDE_OUR_LINE_M = 3.0
+ON_BRIDGE_M = 30.0               # who goes up is still on his way so far behind the first metre of the bridge
 SAME_BRIDGE_M = 40.0             # two forks before one bridge see its first metre at the same place of the route
 
 
@@ -104,6 +105,37 @@ def passes(route, fork):
     return [metre for metre, _ in found]
 
 
+def moved_back(place, direction, metres):
+    """The place that lies some metres to the left, seen in a direction."""
+    turned = math.radians(direction)
+    return (place[0] + metres * math.sin(turned) / forks.M,
+            place[1] - metres * math.cos(turned) / (forks.M * math.cos(math.radians(place[0] * 1e-5))))
+
+
+def off_at_fork(route, start, fork):
+    """Metres the route lies to the right of the place where the ways part. Both ways are one there, so that far the two maps differ."""
+    place = route.place(start)
+    turned = math.radians(fork.direction)
+    east = (place[1] - fork.point[1]) * forks.M * math.cos(math.radians(place[0] * 1e-5))
+    north = (place[0] - fork.point[0]) * forks.M
+    return east * math.cos(turned) - north * math.sin(turned)
+
+
+def share_without_offset(route, start, fork, count):
+    """Like the share of along_ramp, with the route moved by what it was off at the fork. count: samples to take."""
+    off = off_at_fork(route, start, fork)
+    found = []
+    for number in range(1, count + 1):
+        metre = number * STEP_M
+        place = moved_back(route.place(start + metre), route.heading(start + metre), off)
+        apart = fork.stay.distance(fork.up.place(metre))
+        if apart > APART_MAX_M:
+            break
+        if apart >= APART_MIN_M:
+            found.append(max(-1.0, min(1.0, (fork.stay.distance(place) - fork.up.distance(place)) / apart)))
+    return sum(found) / len(found) if found else 0.0
+
+
 def along_ramp(samples):
     """(nearer to the way up, share of the distance of the two, samples) where the ways run side by side."""
     beside = []
@@ -154,7 +186,12 @@ def side_of(route, start, fork):
     needed = max(CLOSER_M, forks.metres(route.place(start), fork.point))
     closer, share, count = along_ramp(samples)
     if count >= SAMPLES_MIN:
+        # A map that lies ten metres beside ours puts the lane on the ground right onto our ramp. What it was off at the
+        # fork is taken away once, and an "up" that does not outlive that is none. The other answer is not asked: the
+        # other map often lets its lane leave some metres earlier, and then the route is beside the fork by right.
         if closer >= needed and share >= SHARE:
+            if share_without_offset(route, start, fork, len(samples)) < 0.0:
+                return NOT_SURE, "the whole map is off"
             return UP, "it lies on the way up"
         if closer <= -needed and share <= -SHARE:
             return STAYS, "it lies on the way that stays"
@@ -203,7 +240,11 @@ def words_of(route, start, fork, instructions):
 
 
 def keep_of(route, start, fork, instructions):
-    """What "keep left" and "keep right" at the fork say."""
+    """What "keep left" and "keep right" say.
+
+    At the fork both say something. Farther up the ramp the other map may have its own fork, so there a word to the side
+    of the way that stays still speaks against going up, but one to the other side says nothing.
+    """
     metre = min(60.0, fork.up.length, fork.stay.length)
     a, b = fork.up.place(metre), fork.stay.place(metre)
     if fork.up.distance(b) < APART_MIN_M:
@@ -212,9 +253,43 @@ def keep_of(route, start, fork, instructions):
     right = 20.0 < side < 160.0
     left = -160.0 < side < -20.0
     for sign, place, _ in instructions:
-        if abs(place - start) <= 40.0 and sign in (7, -7) and (left or right):
-            return STAYS if (sign == 7) == right else UP
+        if sign in KEEPS and (left or right):
+            below = (sign == 7) == right
+            if abs(place - start) <= 40.0:
+                return STAYS if below else UP
+            if below and 0.0 < place - start <= fork.meters:
+                return STAYS
     return NOT_SURE
+
+
+def begins_of(line, instructions):
+    """The metre at which every instruction begins, or nothing where that cannot be told.
+
+    By the book "interval" counts the points of the line. In the answers kept here every instruction has one point more
+    than it says, so all later ones lie one point further back each time, up to kilometres. The lengths tell which way of
+    counting is right, and without a fitting one the lengths alone are added up.
+    """
+    last = len(line.points) - 1
+    for more in (0, 1):
+        begins, added, end = [], 0, 0
+        for item in instructions:
+            first = item["interval"][0] + added
+            if item.get("sign") not in (4, 5):
+                added += more
+            end = item["interval"][1] + added
+            if end > last or abs(line.at[end] - line.at[first] - item["distance"]) > max(20.0, 0.1 * item["distance"]):
+                break
+            begins.append(line.at[first])
+        if len(begins) == len(instructions) and end == last:
+            return begins
+    total = sum(item["distance"] for item in instructions)
+    if not total or abs(total - line.length) > max(30.0, 0.03 * line.length):
+        return []
+    begins, done = [], 0.0
+    for item in instructions:
+        begins.append(done * line.length / total)
+        done += item["distance"]
+    return begins
 
 
 def paths_of(name):
@@ -232,8 +307,8 @@ def paths_of(name):
         if not points or len(points) < 2:
             continue
         line = Line(points)
-        found.append((line, [(item.get("sign"), line.at[min(item["interval"][0], len(points) - 1)], item.get("street_name") or "")
-                             for item in path.get("instructions", ()) if item.get("interval")]))
+        told = [item for item in path.get("instructions", ()) if item.get("interval") and item.get("distance") is not None]
+        found.append((line, [(item.get("sign"), metre, item.get("street_name") or "") for item, metre in zip(told, begins_of(line, told))]))
     return found
 
 
@@ -262,10 +337,12 @@ def turns_early(start, fork, instructions):
     """True when the instructions have a turn between the fork and the first part of the bridge: nobody turns there going up.
 
     An elevated road stands on the middle of the street below, so the lines alone cannot be trusted there. It is asked
-    that the instructions are silent for its whole length.
+    that the instructions are silent for its whole length. Nobody turns on an overpass either: the crossing in the middle
+    of its length is the one below it.
     """
     elevated = fork.kind == forks.ELEVATED
-    last = start + fork.meters + (fork.length if elevated else min(fork.length, RAMP_M)) - TURN_FROM_M
+    whole = elevated or fork.kind in (forks.OVERPASS, forks.TUNNEL)
+    last = start + fork.meters + (fork.length if whole else min(fork.length, RAMP_M)) - TURN_FROM_M
     return any((sign in TURNS or elevated and sign in KEEPS) and start + TURN_FROM_M < metre < last for sign, metre, _ in instructions)
 
 
@@ -277,6 +354,8 @@ def answer_of(route, start, fork, instructions):
         return (named, "its street bears the name") if named != NOT_SURE else (answer, reason)
     if named not in (NOT_SURE, answer) or keep_of(route, start, fork, instructions) not in (NOT_SURE, answer):
         return NOT_SURE, "the lines and the instructions differ"
+    if answer == UP and route.length - start < fork.meters + min(fork.length, ON_BRIDGE_M):
+        return NOT_SURE, "the route ends before the bridge"
     if answer == UP and turns_early(start, fork, instructions):
         return NOT_SURE, "an instruction to turn on the way up"
     return answer, reason
@@ -314,9 +393,10 @@ def one_for_each_bridge(answers):
     """The answers without the forks that say the same bridge twice.
 
     A road has several places before one bridge where a lane leaves. Who goes up
-    passes them all, so the last one speaks. Who has left at one of them passes
-    no other. Where a later place says up although an earlier one says stays the
-    lines have misled, and nothing is said.
+    passes them all and can go wrong at the first one already, so that one
+    speaks, but not where only a small street leaves. Who has left at one of
+    them passes no other. Where a later place says up although an earlier one
+    says stays the lines have misled, and nothing is said.
     """
     groups = []
     for item in answers:
@@ -334,6 +414,8 @@ def one_for_each_bridge(answers):
             found.append(group[-1])
         elif sure[-1][2] == UP and any(item[2] == STAYS for item in sure):
             found.append(group[-1][:2] + (NOT_SURE, "two forks before one bridge differ"))
+        elif sure[-1][2] == UP:
+            found.append(next((item for item in sure if not item[1].flags & forks.SIDE_STREET), sure[-1]))
         else:
             found.append(sure[-1])
     # Who is up on a bridge does not pass a place on the ground before it ends.

@@ -68,6 +68,8 @@ TUNNEL_MIN_M = 40.0              # the road beneath a footbridge or a building i
 OVERPASS_MAX_M = 200.0           # a longer bridge without a name may cross a river together with the road on its bank
 CROSSED_CLASS = 3                # secondary roads and larger ones: the small ones run along every canal
 ELEVATED_M = 900.0               # a nameless bridge from this length on is an elevated road
+SHORT_M = 60.0                   # a bridge over a canal just before the overpass, with the way below on a bridge beside it
+EXIT_M = 350.0                   # a lane that leaves so close to an overpass is the way not to take it, wherever it leads
 CELL = 1000                      # 0.01 degrees, for leaving out what is far from every bridge
 
 MOTORWAY = frozenset((0, 7))
@@ -145,6 +147,10 @@ def heading(a, b):
 def turn(first, second):
     """Degrees from one direction to another one, to the right positive."""
     return (second - first + 180.0) % 360.0 - 180.0
+
+
+def length_of(way):
+    return sum(metres(a, b) for a, b in zip(way.points, way.points[1:]))
 
 
 def distance_to_line(point, line):
@@ -426,7 +432,7 @@ class Finder(object):
             for _, arrival, into in arrivals[:4]:
                 number, index, step = arrival
                 way = ways[number]
-                if way.high & sort:
+                if way.high & sort and (not done or length_of(way) > SHORT_M):
                     continue
                 length = done
                 while 0 <= index - step < len(way.points):
@@ -462,7 +468,8 @@ class Finder(object):
             direction = net.ahead(other)
             if abs(turn(into, direction)) > TURN_MAX or abs(turn(out, direction)) > APART_MAX:
                 continue
-            if ways[other[0]].high & sort:
+            canal = any(ways[number].high & sort for number, _, _ in trail[:-1])
+            if ways[other[0]].high & sort and not canal:
                 self.note("both ways are bridges")
                 continue
             if up is None:
@@ -470,7 +477,9 @@ class Finder(object):
                 if up[1][-1] < done:
                     return None  # the drawing runs over itself: nothing to go by
             stay = net.follow(other, LINE_MAX_M)
-            reason = self.no_choice(up, stay, done, sort, abs(turn(out, direction)))
+            leaves = (done <= EXIT_M and ways[other[0]].cls not in SMALL and abs(turn(into, net.ahead(first))) <= TURN_MAX
+                      and "vượt" in (ways[first[0]].bridge or ways[first[0]].name).lower())
+            reason = self.no_choice(up, stay, done, sort, abs(turn(out, direction)), canal, leaves)
             if reason:
                 self.note(reason)
                 continue
@@ -494,15 +503,19 @@ class Finder(object):
         fork.stay = cut(stay[0], stay[1], length)
         return fork
 
-    def no_choice(self, up, stay, done, sort, apart):
-        """Why the second way is no way that stays below, or an empty text."""
+    def no_choice(self, up, stay, done, sort, apart, canal=False, leaves=False):
+        """Why the second way is no way that stays below, or an empty text.
+
+        canal: both cross a canal first, on bridges side by side. leaves: beside the ramp of an overpass the second way
+        may lead anywhere, it need not go on below.
+        """
         ways = self.ways
-        need = max(SURE_M, done + 20.0)
+        need = SURE_M if leaves else max(SURE_M, done + 20.0)
         points, at, used = stay
         if at[-1] < min(need, max(40.0, 0.7 * done)):
             return "the other way ends"
         for index, number in enumerate(used):
-            if at[index] < done + 30.0 and ways[number].high & sort:
+            if at[index] < done + 30.0 and ways[number].high & sort and not (canal and at[index + 1] <= done - 10.0):
                 return "the other way is a bridge too"
         before = set(place for place, metre in zip(up[0][1:], up[1][1:]) if metre <= done + 1.0)
         if any(place in before for place, metre in zip(points[1:], at[1:]) if metre <= done + 50.0):
