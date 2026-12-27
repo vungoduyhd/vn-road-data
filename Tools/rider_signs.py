@@ -24,9 +24,10 @@ Strangers have written what is in the list, so nothing is taken on trust:
   * What is no list at all (a page that says sorry, for example), or has over
     20,000 lines, is not taken. The list of the hour before stays then, for up
     to 14 days.
-  * The same goes for a list with more than 1,000 signs that were not there an
-    hour ago, or with ten times as many as any of the last 14 days: somebody has
-    to look at it first. The log tells what they can do then.
+  * The same goes for a list with more than 1,000 signs that were not in the last
+    one, when these are more than three times as many as were new the time
+    before: somebody has to look at it first. The log tells what they can do
+    then. So an app that sells well may bring more and more of them.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
 
@@ -75,14 +76,15 @@ CREDIT = (" M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
           "NaviTap ghi l\u1ea1i.")
 
 MOST_LINES = 20000
-MANY_SIGNS = 500                 # up to here a list may grow ten times
-MOST_GROWTH = 10
-MOST_NEW = 1000                  # so many signs may be new in an hour
+MOST_NEW = 1000                  # so many signs of a list may be new, and
+MOST_GROWTH = 3                  # so many times as many as were the last time
 SAME_M = 60.0                    # one that moves less is the same sign
 KEEP_S = 14 * 86400              # so long the last good list stands in, and
                                  # so long the job knows the longest one
 KEPT = "signs.tsv"               # their names in the folder with the roads
 LONGEST = "signs-longest.tsv"
+DAY_S = 86400
+WEEK_S = 7 * DAY_S
 VIETNAM_S = 7 * 3600             # so much earlier the day begins there
 OLD_S = 600                      # so old may be what the server hands out
 
@@ -113,7 +115,12 @@ ROADS = frozenset((
     "track", "path"))
 
 _WHOLE_RE = re.compile(r"0|[1-9][0-9]{0,8}")
-_KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n")
+_KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n"
+                      rb"# new ([0-9]{1,12}) ([0-9]{1,12})\n")
+
+# A list in the folder with the roads. Of its signs so many were new when it
+# came, and since is the time at which that was counted.
+Kept = collections.namedtuple("Kept", "fetched new since signs")
 
 
 class NotAList(ValueError):
@@ -253,20 +260,22 @@ def _fetch_once(address):
 
 
 def kept_list(path):
-    """(when it was fetched, its signs), None without one that can be read."""
+    """The list in this file, None without one that can be read."""
     try:
         with open(path, "rb") as handle:
             blob = handle.read()
-        return int(_KEPT_RE.match(blob).group(1)), read_list(blob)[0]
+        return Kept(*map(int, _KEPT_RE.match(blob).groups()),
+                    read_list(blob)[0])
     except (OSError, AttributeError, NotAList):
         return None
 
 
-def keep(path, blob, now):
-    """Writes a list down in one step, with the time."""
+def keep(path, blob, fetched, new, since):
+    """Writes a list down in one step, see Kept."""
     head, rest = blob.split(b"\n", 1) if b"\n" in blob else (blob, b"")
     with open(path + ".part", "wb") as handle:
-        handle.write(b"%s\n# fetched %d\n%s" % (head, now, rest))
+        handle.write(b"%s\n# fetched %d\n# new %d %d\n%s" % (
+            head, fetched, new, since, rest))
     os.replace(path + ".part", path)
 
 
@@ -285,28 +294,25 @@ def count_new(signs, known):
         for other in near.get((words_of(sign),) + cell, ())) for sign in signs)
 
 
-def look_for_a_flood(signs, kept, now):
-    """Raises NotAList when so many signs have come at once that somebody has to
-    look at them. kept: the lists that are known, see kept_list, the last one
-    first."""
-    lengths = [len(known) for fetched, known in kept if now - fetched <= KEEP_S]
-    if (lengths and len(signs) > MANY_SIGNS
-            and len(signs) >= MOST_GROWTH * max(lengths)):
-        problem = "it has %s signs, no list of the last 14 days had over %d" % (
-            about(len(signs)), max(lengths))
-    elif kept and MOST_NEW < count_new(signs, [
-            sign for _, known in kept for sign in known]):
-        problem = "it has %s signs that were not in the last one" % about(
-            MOST_NEW)
-    else:
+def week_of(moment):
+    """The number of the week in Vietnam, which begins on Monday. The clock of
+    the computers began on a Thursday."""
+    return (moment + VIETNAM_S + 3 * DAY_S) // WEEK_S
+
+
+def look_for_a_flood(new, last):
+    """Raises NotAList when so many signs are new at once that somebody has to
+    look at them."""
+    if new <= max(MOST_NEW, MOST_GROWTH * last.new):
         return
     # The last list has all signs that had come up to the day before it.
     raise NotAList(
-        "%s. When they are real, start this workflow by hand with accept_loss. "
-        "When somebody has sent nonsense, start the workflow erase_sign of the "
-        "server with the day on which it came, %s or a later one" % (
-            problem, time.strftime("%Y-%m-%d", time.gmtime(
-                kept[0][0] - OLD_S + VIETNAM_S))))
+        "it has %s signs that were not in the last one, more than %d times as "
+        "many as were new in that. When they are real, start this workflow by "
+        "hand with accept_loss. When somebody has sent nonsense, start the "
+        "workflow erase_sign of the server with the day on which it came, %s or "
+        "a later one" % (about(MOST_NEW), MOST_GROWTH, time.strftime(
+            "%Y-%m-%d", time.gmtime(last.fetched - OLD_S + VIETNAM_S))))
 
 
 def newest_list(folder, address, now, say, any_number=False):
@@ -319,27 +325,36 @@ def newest_list(folder, address, now, say, any_number=False):
     """
     path, long_path = [os.path.join(folder, name) for name in (KEPT, LONGEST)]
     last, longest = kept_list(path), kept_list(long_path)
-    if longest is not None and now - longest[0] > KEEP_S:
+    if longest is not None and now - longest.fetched > KEEP_S:
         longest = None
     try:
         blob = fetch(address)
         signs = read_list(blob)[0]
-        if not any_number:
-            # A list may be empty for an hour and whole again in the next one.
-            # Compared with the empty one alone it would look like a flood.
-            look_for_a_flood(signs, [one for one in (last, longest)
-                                     if one is not None], now)
-        keep(path, blob, now)
-        if longest is None or len(signs) >= len(longest[1]):
-            keep(long_path, blob, now)
+        # A list may be empty for an hour and whole again in the next one.
+        # Compared with the empty one alone it would look like a flood.
+        known = [one for one in (last, longest) if one is not None]
+        new = count_new(signs, [sign for one in known for sign in one.signs])
+        if known and not any_number:
+            look_for_a_flood(new, known[0])
+        since = now
+        if not known:
+            # How many of them would have been new nobody can say.
+            new = min(new, MOST_NEW)
+        elif not new or week_of(known[0].since) == week_of(now):
+            # The list of this week was there an hour ago as well. When the
+            # owner erases something in between, a sign may be new after that.
+            new, since = known[0].new + new, known[0].since
+        keep(path, blob, now, new, since)
+        if longest is None or len(signs) >= len(longest.signs):
+            keep(long_path, blob, now, new, since)
         return path
     except (OSError, NotAList) as problem:
         # One that is too old for the pack still tells what is new.
-        if last is None or now - last[0] > KEEP_S:
+        if last is None or now - last.fetched > KEEP_S:
             say("no signs of riders: %s" % problem)
             return None
         say("the signs of riders are the ones of %s: %s" % (time.strftime(
-            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(last[0])), problem))
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(last.fetched)), problem))
         return path
 
 

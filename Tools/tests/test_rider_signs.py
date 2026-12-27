@@ -23,6 +23,8 @@ import pack_changes
 import rider_signs
 
 HOUR = 3600
+WEEK = 7 * 24 * HOUR
+MONDAY = 1798390800              # so 2026-12-28 begins in Vietnam
 TODAY = time.strftime("%Y-%m-%d")
 STAMP = stamp()
 BEN_THANH = 1077250, 10669800
@@ -959,15 +961,15 @@ class ServerTests(HourTestCase):
         signs = self.run_at(0)
         self.assertEqual(len(signs), 1)
         whole = listing(line(kmh=60))
-        flood = listing(*many(501))
+        flood = listing(*many(1200))
         for hour, (answer, reason) in enumerate((
                 (404, "HTTP Error 404"), (503, "HTTP Error 503"),
                 (SORRY, "it does not begin with"), (b"", "not begin with"),
                 (listing("limit 50"), "none of its 1 lines"),
                 (listing("#" * 2000000), "over 2000000 bytes"),
                 (test_hourly.Slow(whole, 0.2), "too slow"),
-                (flood, "it has 500 or more signs, no list of the last 14 "
-                        "days had over 1")), 1):
+                (flood, "it has 1000 or more signs that were not in the last "
+                        "one")), 1):
             self.server.files["/v1/signs.tsv"] = answer
             self.server.asked.clear()
             self.assertEqual(self.run_at(hour), signs, reason)
@@ -1047,54 +1049,34 @@ class ServerTests(HourTestCase):
             self.assertEqual(len(self.run_at(hour)), count)
             self.assertNotIn("::warning::", self.text)
 
-    def test_a_flood_waits_for_somebody_who_looks(self):
-        lines = many(501)
-        self.hand_out(*lines[:50])
-        self.assertEqual(len(self.run_at(0)), 50)
-        self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(1)), 50)
-        self.assertIn("it has 500 or more signs, no list of the last 14 days "
-                      "had over 50. When they are real, start this workflow by "
-                      "hand with accept_loss.", self.text)
-        self.hand_out(*lines[:51])
-        self.assertEqual(len(self.run_at(2)), 51)
-        self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(3)), 501, "not even ten times")
-        self.forget()
-        self.hand_out(*lines[:50])
-        self.assertEqual(len(self.run_at(4)), 50)
-        self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(5)), 50)
-        # Somebody may start a run by hand for another reason.
-        self.assertEqual(len(self.run_at(5, by="hand")), 50)
-        self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 501)
-        self.assertEqual(len(self.run_at(7)), 501)
-
     def test_a_thousand_new_signs_and_one_wait_for_somebody_who_looks(self):
-        lines = many(1501)
-        self.hand_out(*lines[:500])
-        self.assertEqual(len(self.run_at(0)), 500, "there is no other yet")
-        self.hand_out(*lines)
+        few, more = many(300), many(1501)[500:]
+        self.hand_out(*few)
+        self.assertEqual(len(self.run_at(0)), 300, "there is no other yet")
+        self.hand_out(*few, *more)
         for hour in (1, 2):
-            self.assertEqual(len(self.run_at(hour)), 500)
+            self.assertEqual(len(self.run_at(hour)), 300)
             # The one of the first hour came at 10:11 in Vietnam.
             self.assertIn(
                 "::warning::the signs of riders are the ones of 2026-12-25T03:"
                 "11:40Z: it has 1000 or more signs that were not in the last "
-                "one. When they are real, start this workflow by hand with "
-                "accept_loss. When somebody has sent nonsense, start the "
-                "workflow erase_sign of the server with the day on which it "
-                "came, 2026-12-25 or a later one\n", self.text)
-        self.hand_out(*lines[:1500])
-        self.assertEqual(len(self.run_at(3)), 1500)
+                "one, more than 3 times as many as were new in that. When they "
+                "are real, start this workflow by hand with accept_loss. When "
+                "somebody has sent nonsense, start the workflow erase_sign of "
+                "the server with the day on which it came, 2026-12-25 or a "
+                "later one\n", self.text)
+        # Somebody may start a run by hand for another reason.
+        self.assertEqual(len(self.run_at(2, by="hand")), 300)
+        self.hand_out(*few, *more[1:])
+        self.assertEqual(len(self.run_at(3)), 1300)
         self.assertNotIn("::warning::", self.text)
         self.forget()
-        self.hand_out(*lines[:500])
+        self.hand_out(*few)
         self.run_at(4)
-        self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(5)), 500)
-        self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 1501)
-        self.assertEqual(len(self.run_at(7)), 1501)
+        self.hand_out(*few, *more)
+        self.assertEqual(len(self.run_at(5)), 300)
+        self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 1301)
+        self.assertEqual(len(self.run_at(7)), 1301)
         self.assertNotIn("::warning::", self.text)
 
     def list_at(self, now, *lines, by_hand=False):
@@ -1107,6 +1089,55 @@ class ServerTests(HourTestCase):
             return 0, " ".join(said)
         with open(path, "rb") as handle:
             return len(rider_signs.lines_of(handle.read())), " ".join(said)
+
+    def test_three_times_as_many_new_signs_as_the_last_time(self):
+        """An app that sells well brings more of them every week, and nobody has
+        to say yes to that."""
+        lines, now = many(400), MONDAY + 300
+        self.assertEqual(self.list_at(now, *lines), (400, ""))
+        for first, count in ((500, 1200), (2000, 3600)):
+            now += WEEK
+            more = many(first + count + 1)[first:]
+            self.assertEqual(self.list_at(now, *lines, *more)[0], len(lines))
+            lines += more[1:]
+            self.assertEqual(self.list_at(now, *lines), (len(lines), ""))
+            # Nothing is new in the other hours of the week. That does not make
+            # the next list a flood, nor does a sign that is gone.
+            for hours in (1, 24, 100):
+                lines = lines[1:]
+                self.assertEqual(self.list_at(now + hours * HOUR, *lines),
+                                 (len(lines), ""))
+
+    def test_what_is_new_in_the_middle_of_a_week(self):
+        """The owner has erased something, and now a sign stands somewhere else.
+        That is no new list: the next one is compared with the whole week."""
+        few, one, more = many(400), line(HOAN_KIEM), many(1700)[500:]
+        self.assertEqual(self.list_at(MONDAY + 300, *few), (400, ""))
+        self.assertEqual(self.list_at(MONDAY + WEEK - 600, *few, one),
+                         (401, ""))
+        self.assertEqual(self.list_at(MONDAY + WEEK + 300, *few, one, *more),
+                         (1601, ""))
+
+    def test_a_week_in_which_little_was_new(self):
+        """What came before it does not count."""
+        few, more = many(400), many(1501)[500:]
+        self.list_at(MONDAY + 300, *few)
+        self.assertEqual(self.list_at(MONDAY + WEEK + 300, *few,
+                                      line(HOAN_KIEM)), (401, ""))
+        for week in (2, 3):
+            count, said = self.list_at(MONDAY + week * WEEK + 300, *few,
+                                       line(HOAN_KIEM), *more)
+            self.assertEqual(count, 401)
+            self.assertIn("it has 1000 or more signs that were not", said)
+
+    def test_after_a_first_long_list(self):
+        """When the folder of the job got lost, nobody knows how many of its
+        signs were new. They do not open the door for three times as many."""
+        long, more = many(4000), many(7001)[4000:]
+        self.assertEqual(self.list_at(MONDAY, *long), (4000, ""))
+        self.assertEqual(self.list_at(MONDAY + WEEK, *long, *more)[0], 4000)
+        self.assertEqual(self.list_at(MONDAY + WEEK, *long, *more[1:]),
+                         (7000, ""))
 
     def test_the_day_of_the_nonsense_is_the_one_in_vietnam(self):
         """What came on a day is in the list from midnight there. The last good
@@ -1175,17 +1206,14 @@ class ServerTests(HourTestCase):
             self.forget()
 
     def test_how_long_a_long_list_is_remembered(self):
-        """For 14 days, whatever came after it, to compare its length and its
-        signs."""
-        for few, count in ((3, 501), (200, 1300)):
-            lines = many(count)
-            for last, expected in ((14, count), (14.1, few)):
-                for day, now in ((0, count), (7, few), (13, few),
-                                 (last, count)):
-                    found = self.list_at(day * 86400, *lines[:now])[0]
-                self.assertEqual(found, expected, last)
-                for name in ("signs.tsv", "signs-longest.tsv"):
-                    os.remove(self.path(name))
+        """For 14 days, whatever came after it, to compare its signs."""
+        lines, few, count = many(4300), 200, 4300
+        for last, expected in ((14, count), (14.1, few)):
+            for day, now in ((0, count), (7, few), (13, few), (last, count)):
+                found = self.list_at(day * 86400, *lines[:now])[0]
+            self.assertEqual(found, expected, last)
+            for name in ("signs.tsv", "signs-longest.tsv"):
+                os.remove(self.path(name))
 
     def test_the_longest_list_grows_with_the_others(self):
         lines = many(1900)
