@@ -257,9 +257,11 @@ class HoursTests(TurnTestCase):
         for value in ("(weight>7.5)", "(06:00:08:00)", "(2026 Dec 24)", "(PH)",
                       "(Mo-Fr 06:00-08:00 AND weight>5)", "(25:00-26:00)",
                       "(06:00-06:00)"):
-            self.assertEqual(
-                self.turn(restriction__conditional="no_left_turn @ " + value),
-                ([], {"a condition other than days and hours": 1}), value)
+            for plain in ({}, {"restriction": "no_left_turn"}):
+                self.assertEqual(
+                    self.turn(restriction__conditional="no_left_turn @ "
+                              + value, **plain),
+                    ([], {"a condition other than days and hours": 1}), value)
 
     def test_two_rules_in_one_relation(self):
         osm = crossroads()

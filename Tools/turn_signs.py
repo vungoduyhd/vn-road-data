@@ -170,11 +170,12 @@ def rules_of(tags, count):
                 hours = read_hours(condition)
                 if hours is None:
                     count("a condition other than days and hours")
-                    continue
                 if hours != "always":
                     timed.add(turn)
                 elif turn in timed:
                     continue     # editors ask for the plain tag as well
+                if hours is None:
+                    continue     # and it must not make this one an "always"
                 found.add((turn, who, hours))
     if not known:
         count("for lorries, buses or taxis alone")
