@@ -10,14 +10,17 @@ The lines of road_base.txt
     H <key> <value>
     B <way id> <class> <one way> <lanes> <width in dm> <limit> <flags> <polyline>\\t<name>\\t<ref>\\t<surroundings>
     K <way id> <level>\\t<name of the bridge or the tunnel>
+    U <roofs>
     N <lat5> <lon5> <kind of the place>\\t<name>
     S <lat5> <lon5> <direction or -1>\\t<sign>
 
 The polyline runs in the direction of travel. The flags are the F_ constants. The
 surroundings are one letter for each of SURROUNDINGS, for every 100 m of the road
-(see stretches), on a scale that grows with the logarithm (see letter).
+(see stretches), on a scale that grows with the logarithm (see letter). The U line
+belongs to the B line in front of it and has one letter for each of ROOFS.
 """
 
+import bisect
 import json
 import math
 import os
@@ -31,6 +34,7 @@ import build_vn_pack as pack  # noqa: E402
 CELL = 100                       # 0.001 degrees, about 110 m
 WIDE = 3                         # a wide cell is 3 by 3 cells
 SAMPLE_M = 100.0                 # the surroundings are taken down this often along a road
+UNIT_M = math.radians(1e-5) * pack.EARTH_RADIUS_M
 ROW0, COLUMN0 = 800000 // CELL, 10200000 // CELL
 ROWS, COLUMNS = 1600000 // CELL, 800000 // CELL
 
@@ -45,6 +49,11 @@ SURROUNDINGS = ("lanes near",            # metres of residential and other small
                 "green land near",       # fields, forest, water
                 "commune",               # 1 ward, 2 rural commune, 3 township, 4 island, 0 unknown
                 "crossings")             # small streets that meet the road on these 100 m
+# The same from the open building map, see roofs.py, in a line of its own behind the road.
+ROOFS = ("roofs near",                   # roofs in the 3 by 3 cells around the place
+         "roofs wide",                   # in the 9 by 9 cells
+         "roofs one side",               # percent of these 100 m with a house beside the road, on the side that has more of them
+         "roofs other side")
 
 BIG = ("trunk", "primary", "secondary", "tertiary",
        "trunk_link", "primary_link", "secondary_link", "tertiary_link")
@@ -277,10 +286,82 @@ def level_line(way_id, tags):
     return "K %d %d\t%s" % (way_id, level, name) if name or level else None
 
 
+class Roofs(object):
+    """The grid of roofs.py. Without it nothing is known of any roof."""
+
+    EVERY_M = 20.0
+    AWAY_M = (12.0, 24.0, 36.0)      # a house whose middle lies that far from the line stands at the road
+
+    def __init__(self, path):
+        import numpy
+        import roofs
+        grid = numpy.load(path, mmap_mode="r")
+        rows, columns = grid.shape
+        side = CELL // roofs.STEP
+        coarse = numpy.zeros((rows // side, columns // side), dtype=numpy.uint32)
+        for row in range(0, rows, 500 * side):
+            part = grid[row:row + 500 * side].astype(numpy.uint32)
+            coarse[row // side:row // side + part.shape[0] // side] = part.reshape(-1, side, columns // side, side).sum(axis=(1, 3))
+        self.near, self.wide = self.spread(numpy, coarse, 1), self.spread(numpy, coarse, 4)
+        self.view = memoryview(grid).cast("B")
+        self.south, self.west, self.step, self.columns, self.rows = roofs.SOUTH, roofs.WEST, roofs.STEP, columns, rows
+
+    @staticmethod
+    def spread(numpy, coarse, reach):
+        """The sum of the cells around each cell."""
+        total = coarse
+        for axis in (0, 1):
+            padded = numpy.concatenate([numpy.zeros_like(total[:1] if axis == 0 else total[:, :1]), numpy.cumsum(total, axis=axis, dtype=numpy.uint32)],
+                                       axis=axis)
+            size = total.shape[axis]
+            low = numpy.maximum(numpy.arange(size) - reach, 0)
+            high = numpy.minimum(numpy.arange(size) + reach + 1, size)
+            total = numpy.take(padded, high, axis=axis) - numpy.take(padded, low, axis=axis)
+        return total
+
+    def there(self, lat, lon):
+        row, column = (int(lat) - self.south) // self.step, (int(lon) - self.west) // self.step
+        return 0 <= row < self.rows and 0 <= column < self.columns and self.view[row * self.columns + column] > 0
+
+    def letters(self, points, at, start, end):
+        """Four letters for the piece of the road from start to end."""
+        count = max(1, int(round((end - start) / self.EVERY_M)))
+        sides = [0, 0]
+        for number in range(count):
+            metre = start + (end - start) * (number + 0.5) / count
+            index = min(max(bisect.bisect_right(at, metre) - 1, 0), len(points) - 2)
+            size = at[index + 1] - at[index]
+            share = min(1.0, max(0.0, (metre - at[index]) / size)) if size else 0.0
+            a, b = points[index], points[index + 1]
+            lat, lon = a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share
+            shrink = math.cos(math.radians(lat * 1e-5))
+            north, east = b[0] - a[0], (b[1] - a[1]) * shrink
+            long = math.hypot(north, east) or 1.0
+            # One metre to the left of the direction, in units of 1e-5 degrees.
+            up, right = east / long / UNIT_M, -north / long / UNIT_M / shrink
+            for side, sign in ((0, 1.0), (1, -1.0)):
+                if any(self.there(lat + sign * up * away, lon + sign * right * away) for away in self.AWAY_M):
+                    sides[side] += 1
+        middle = at_place(points, at, (start + end) / 2.0)
+        row, column = (int(middle[0]) - self.south) // CELL, (int(middle[1]) - self.west) // CELL
+        inside = 0 <= row < self.near.shape[0] and 0 <= column < self.near.shape[1]
+        return "".join((letter(self.near[row, column] if inside else 0), letter(self.wide[row, column] if inside else 0),
+                        letter(100.0 * max(sides) / count), letter(100.0 * min(sides) / count)))
+
+
+def at_place(points, at, metre):
+    index = min(max(bisect.bisect_right(at, metre) - 1, 0), len(points) - 2)
+    size = at[index + 1] - at[index]
+    share = min(1.0, max(0.0, (metre - at[index]) / size)) if size else 0.0
+    a, b = points[index], points[index + 1]
+    return a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share
+
+
 class Around(object):
     """What stands around the roads, counted in cells."""
 
-    def __init__(self):
+    def __init__(self, roofs=None):
+        self.roofs = roofs
         # One dictionary for each of: lanes, country roads, houses, shops. First by cell, then by wide cell.
         self.near = [{}, {}, {}, {}]
         self.wide = [{}, {}, {}, {}]
@@ -359,6 +440,13 @@ class Around(object):
             a, b = points[index], points[index + 1]
             text.append(self.letters(a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, count))
         return "".join(text)
+
+    def roofs_along(self, points):
+        """The letters of ROOFS for every stretch of a road."""
+        at = [0.0]
+        for a, b in zip(points, points[1:]):
+            at.append(at[-1] + metres(a, b))
+        return "".join(self.roofs.letters(points, at, start, end) for start, end in stretches(at[-1], SAMPLE_M))
 
 
 def read_roads(path, out, around, counts):
@@ -515,7 +603,7 @@ def read_nodes(path, out, around, counts):
 def main(argv):
     folder, timestamp, target = argv[1:4]
     started = time.monotonic()
-    around = Around()
+    around = Around(Roofs(argv[4]) if len(argv) > 4 else None)
     counts = {}
 
     def note(text):
@@ -534,6 +622,8 @@ def main(argv):
         note("communes")
         for points, line in found:
             out.write("%s\t%s\n" % (line, around.along(points)))
+            if around.roofs:
+                out.write("U %s\n" % around.roofs_along(points))
         note("surroundings")
     os.replace(target + ".part", target)
     with open(target + ".counts.txt", "w", encoding="utf-8", newline="\n") as out:

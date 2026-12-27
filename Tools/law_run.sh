@@ -26,7 +26,12 @@ osmium tags-filter --no-progress -o "$work/communes.osm.pbf" "$extract" r/bounda
 osmium export --no-progress --geometry-types=polygon -f geojsonseq -o "$work/communes.geojsonseq" "$work/communes.osm.pbf"
 ls -l "$work"
 
-python3 -X utf8 -B "$tools/road_base.py" "$work" "$stamp" "$work/road_base.txt"
+# The roofs are the same for all maps of a month: roofs.py has read them before, or this run does without.
+roofs=${ROOFS:-}
+[ -n "$roofs" ] && [ -s "$roofs/roofs.npy" ] || roofs=
+python=${PYTHON:-python3}
+"$python" -X utf8 -B "$tools/road_base.py" "$work" "$stamp" "$work/road_base.txt" ${roofs:+"$roofs/roofs.npy"}
+[ -n "$roofs" ] && cp "$roofs/roofs.txt" "$out/"
 cp "$work/road_base.txt.counts.txt" "$out/counts.txt"
 xz -T0 -6 -k -c "$work/road_base.txt" > "$out/road_base.txt.xz"
 if [ -f "$tools/road_kinds.py" ]; then
