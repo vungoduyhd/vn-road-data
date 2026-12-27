@@ -1,0 +1,48 @@
+map of 2026-12-26T21:21:21Z
+total 2170720
+-rw-r--r-- 1 runner runner  144895576 Dec 27 05:42 communes.geojsonseq
+-rw-r--r-- 1 runner runner   11179063 Dec 27 05:42 communes.osm.pbf
+-rw-r--r-- 1 runner runner  299942553 Dec 27 05:42 houses.opl
+-rw-r--r-- 1 runner runner  197346173 Dec 27 05:42 land.geojsonseq
+-rw-r--r-- 1 runner runner   28777411 Dec 27 05:42 land.osm.pbf
+-rw-r--r-- 1 runner runner  358343238 Dec 27 05:42 map.osm.pbf
+-rw-r--r-- 1 runner runner   17410854 Dec 27 05:42 nodes.opl
+-rw-r--r-- 1 runner runner 1164896298 Dec 27 05:42 roads.opl
+  161 s  243100 roads
+  163 s  houses and shops
+  174 s  land
+  192 s  communes
+  263 s  surroundings
+    9 s  243100 roads
+    9 s  14 reports about medians
+   36 s  medians
+   38 s  104742 strokes
+   57 s  zones
+   67 s  links and roundabouts
+   81 s  142881 cells built up
+   94 s  102557 roads chosen
+  102 s  63584 lines, 5.43 MB
+  104 s  measured
+    4 s  243100 roads
+    5 s  216656 near a bridge or a tunnel
+    8 s  285294 points where roads meet
+   14 s  3545 forks
+   14 s  3362 worth a word, 0.46 MB
+      27  both ways are bridges
+     512  the other way ends
+    2096  the other way goes away
+    1145  the other way is a bridge too
+      98  the two meet before the bridge
+     388  overpass
+    2897  bridge over water
+      55  tunnel
+      22  elevated road
+total 30108
+-rw-r--r-- 1 runner runner     3818 Dec 27 05:47 counts.txt
+-rw-r--r-- 1 runner runner  4982019 Dec 27 05:49 kinds.tsv
+-rw-r--r-- 1 runner runner     1336 Dec 27 05:49 log.txt
+-rw-r--r-- 1 runner runner    31130 Dec 27 05:49 measured.txt
+-rw-r--r-- 1 runner runner 19900180 Dec 27 05:47 road_base.txt.xz
+-rw-r--r-- 1 runner runner      111 Dec 27 05:47 roofs.txt
+-rw-r--r-- 1 runner runner   461862 Dec 27 05:49 vn.wnforks
+-rw-r--r-- 1 runner runner  5434309 Dec 27 05:49 vn.wnroads

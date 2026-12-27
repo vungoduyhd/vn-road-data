@@ -1,0 +1,4 @@
+release 2026-12-16.0
+roofs in the box 77963559
+first named by OpenStreetMap 2589895
+cells with a roof 51160635
