@@ -275,6 +275,21 @@ class Sides(unittest.TestCase):
     def test_an_instruction_to_turn_before_the_bridge_takes_up_back(self):
         self.assertEqual(self.answer([(-300, 0), (700, 0)], [(2, 340.0, "Đường Ngang")]), [side.NOT_SURE])
 
+    def test_an_elevated_road_asks_for_silence_along_its_whole_length(self):
+        long = (forks.ELEVATED,) + self.item[1:8] + (3000,)
+        line = [(-300, 0), (4000, 0)]
+        self.assertEqual(self.answer(line, item=long), [side.UP])
+        self.assertEqual(self.answer(line, [(7, 600.0, "Đi Hà Đông")], item=long), [side.NOT_SURE])
+        self.assertEqual(self.answer(line, [(2, 2500.0, "Phố Dưới")], item=long), [side.NOT_SURE])
+
+    def test_who_is_on_the_ground_later_was_not_up_before(self):
+        long = side.Fork(self.item[:8] + (3000,))
+        later = side.Fork(self.item)
+        found = side.one_for_each_bridge([(300.0, long, side.UP, ""), (1500.0, later, side.STAYS, "")])
+        self.assertEqual([answer for _, _, answer, _ in found], [side.NOT_SURE, side.STAYS])
+        found = side.one_for_each_bridge([(300.0, side.Fork(self.item), side.UP, ""), (1500.0, later, side.STAYS, "")])
+        self.assertEqual([answer for _, _, answer, _ in found], [side.UP, side.STAYS])
+
     def test_an_instruction_far_behind_the_bridge_does_not(self):
         self.assertEqual(self.answer([(-300, 0), (700, 0)], [(2, 900.0, "Đường Ngang")]), [side.UP])
 

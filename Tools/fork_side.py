@@ -39,6 +39,7 @@ CLOSER_M = 3.0                   # so much nearer to one line than to the other,
 SHARE = 0.5                      # the same as a share of the distance of the two lines
 SAMPLES_MIN = 4                  # of STEP_M each
 TURNS = frozenset((-8, -3, -2, -1, 1, 2, 3, 6, 8))
+KEEPS = frozenset((-7, 7))
 TURN_FROM_M = 15.0               # a turn that close to the fork may be the one that led there
 RAMP_M = 200.0                   # farther up a long bridge may have ramps of its own
 ON_OUR_LINE_M = 1.5              # a fork that lies on one of our own lines, both come from the same map
@@ -258,9 +259,14 @@ class Index(object):
 
 
 def turns_early(start, fork, instructions):
-    """True when the instructions have a turn between the fork and the first part of the bridge: nobody turns there going up."""
-    last = start + fork.meters + min(fork.length, RAMP_M) - TURN_FROM_M
-    return any(sign in TURNS and start + TURN_FROM_M < metre < last for sign, metre, _ in instructions)
+    """True when the instructions have a turn between the fork and the first part of the bridge: nobody turns there going up.
+
+    An elevated road stands on the middle of the street below, so the lines alone cannot be trusted there. It is asked
+    that the instructions are silent for its whole length.
+    """
+    elevated = fork.kind == forks.ELEVATED
+    last = start + fork.meters + (fork.length if elevated else min(fork.length, RAMP_M)) - TURN_FROM_M
+    return any((sign in TURNS or elevated and sign in KEEPS) and start + TURN_FROM_M < metre < last for sign, metre, _ in instructions)
 
 
 def answer_of(route, start, fork, instructions):
@@ -330,7 +336,10 @@ def one_for_each_bridge(answers):
             found.append(group[-1][:2] + (NOT_SURE, "two forks before one bridge differ"))
         else:
             found.append(sure[-1])
-    return found
+    # Who is up on a bridge does not pass a place on the ground before it ends.
+    return [item if item[2] != UP or not any(
+        other[2] == STAYS and item[0] < other[0] < item[0] + item[1].meters + item[1].length for other in found)
+        else item[:2] + (NOT_SURE, "it is on the ground before the bridge ends") for item in found]
 
 
 def main(argv):
