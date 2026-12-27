@@ -447,6 +447,19 @@ class BuiltUpLand(unittest.TestCase):
         area.country.places.append(at(0, 0) + (base.PLACES["town"], "Củ Chi"))
         self.assertIn(kinds.town_cell(at(0, 0)), self.cells(area))
 
+    def test_a_ward_that_is_fields_still_is_left_to_its_signs(self):
+        for houses, fields, expected in ((0, 90, False), (40, 90, True), (0, 30, True)):
+            area = self.area()
+            area.lived_in = TOWN[:8] + base.letter(houses) + base.letter(fields) + TOWN[10:]
+            self.assertEqual(kinds.town_cell(at(0, 0)) in self.cells(area), expected, (houses, fields))
+
+    def test_a_road_close_beside_a_cell_counts_as_in_it(self):
+        edge = at(0, 0)[0] // kinds.TOWN_CELL * kinds.TOWN_CELL
+        for metres, expected in ((5, True), (25, True), (40, False)):
+            road = kinds.Road(1, PRIMARY, 0, 0, 0, 0, 0, [(edge + int(metres / kinds.M), LON), (edge + int(metres / kinds.M), LON + 1000)], "", "")
+            rows = set(row for row, _ in kinds.cells_along(road))
+            self.assertEqual(edge // kinds.TOWN_CELL - 1 in rows, expected, metres)
+
     def test_an_expressway_without_a_number_takes_its_cells_away(self):
         for speed, expected in ((0, False), (80, True)):
             area = self.area()

@@ -859,10 +859,15 @@ TOWN_CELL = 200                  # 0.002 degrees, about 220 m
 TOWN_WARD_M = 6000               # in a ward, which the law counts as the inner part of a town
 TOWN_CENTRE_M = 8000             # near the middle of a town that is no ward
 TOWN_GROWN_M = 12000             # where the streets of a town run on into the next commune
+TOWN_FIELDS = 60                 # percent of fields, forest and water beside the roads there, with
+TOWN_HOUSES = 10                 # less than so many percent of built up land: the lanes of a village in what is a ward on paper
 TOWN_STEP_M = 50.0
+TOWN_BESIDE_M = 30.0             # a position, or the line of a route, may lie that far beside its road
 
 AMOUNTS = tuple(int(round(base.amount(chr(63 + number)))) for number in range(64))
 LANES_WIDE = base.SURROUNDINGS.index("lanes wide")
+BUILT_UP_LAND = base.SURROUNDINGS.index("built up land near")
+GREEN_LAND = base.SURROUNDINGS.index("green land near")
 COMMUNE = base.SURROUNDINGS.index("commune")
 
 
@@ -879,25 +884,29 @@ def built_up_cells(roads, centres):
     """The cells where the law leaves no doubt: a street without a line in the file has the 50 of a built up area there.
 
     The small streets are far too many for the file, but the surroundings of the larger roads say how many of them there are.
-    Villages are left out, however dense: whether the law counts one as built up is said by the signs at its ends alone.
+    Villages are left out, however dense: whether the law counts one as built up is said by the signs at its ends alone. So are
+    wards that are fields and water still.
     """
     seen = {}
     for road in roads:
         for index, (start, end) in enumerate(base.stretches(road.length, base.SAMPLE_M)):
             letters = road.around[index * KINDS_AROUND:(index + 1) * KINDS_AROUND]
             if len(letters) == KINDS_AROUND:
-                entry = seen.setdefault(town_cell(road.place((start + end) / 2.0)), [0, 0, 0])
+                entry = seen.setdefault(town_cell(road.place((start + end) / 2.0)), [0, 0, 0, 0, 0])
                 entry[0] += 1
-                entry[1] += AMOUNTS[min(63, ord(letters[LANES_WIDE]) - 63)]
-                entry[2] += letters[COMMUNE] == "@"
+                for place, kind in enumerate((LANES_WIDE, BUILT_UP_LAND, GREEN_LAND), 2):
+                    entry[place] += AMOUNTS[min(63, ord(letters[kind]) - 63)]
+                entry[1] += letters[COMMUNE] == "@"
     near = {}
     for cell, numbers in seen.items():
         for other in cells_around(cell) + [cell]:
-            entry = near.setdefault(other, [0, 0, 0])
+            entry = near.setdefault(other, [0, 0, 0, 0, 0])
             for place, number in enumerate(numbers):
                 entry[place] += number
     cells, dense = set(), set()
-    for cell, (count, lanes, wards) in near.items():
+    for cell, (count, wards, lanes, houses, fields) in near.items():
+        if fields >= TOWN_FIELDS * count and houses < TOWN_HOUSES * count:
+            continue
         if lanes >= TOWN_GROWN_M * count:
             dense.add(cell)
         middle = ((cell[0] + 0.5) * TOWN_CELL, (cell[1] + 0.5) * TOWN_CELL)
@@ -926,7 +935,14 @@ def built_up_cells(roads, centres):
 
 
 def cells_along(road):
-    return set(town_cell(road.place((start + end) / 2.0)) for start, end in base.stretches(road.length, TOWN_STEP_M))
+    """The cells of a road, and those it passes so closely that somebody on it may seem to be in them."""
+    found = set()
+    for start, end in base.stretches(road.length, TOWN_STEP_M):
+        lat, lon = road.place((start + end) / 2.0)
+        high = TOWN_BESIDE_M / M
+        wide = high / math.cos(math.radians(lat * 1e-5))
+        found.update(town_cell((lat + north, lon + east)) for north in (-high, high) for east in (-wide, wide))
+    return found
 
 
 def town_lines(cells):
