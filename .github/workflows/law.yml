@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: extract
-          key: extract-20261226
+          key: extract-20261227
 
       - name: Fetch the extract
         run: |
