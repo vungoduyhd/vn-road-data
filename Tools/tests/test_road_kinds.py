@@ -506,6 +506,41 @@ class Zones(unittest.TestCase):
         self.assertEqual(area.kinds_of(road), [(0, 0)])
 
 
+class SignsOfTheSameRoad(unittest.TestCase):
+
+    def kind(self, posted, town=True, first=0, metres=2000, other=0, name="Nguyễn Văn Linh", lanes=2, own=0):
+        """The kind of a kilometre without a sign on a road whose signs stand from first on."""
+        area = Map()
+        if town:
+            area.town(-1000, 20000, -1500, FAR + 1500)
+        more = dict(oneway=1 if lanes else 0, lanes=lanes)
+        road = area.road(line(0, 1000, north=FAR), name="Nguyễn Văn Linh", speed=own, **more)
+        area.road(line(1000 + first, 1000 + first + metres, north=FAR), name=name, speed=posted, **more)
+        if other:
+            area.road(line(1000 + first + metres, 2000 + first + metres, north=FAR), name=name, speed=other, **more)
+        area.work()
+        return area.kinds_of(road)
+
+    def test_the_rest_of_the_road_says_the_better_number(self):
+        for posted, town, expected in ((80, True, (2, 3)), (70, True, (2, 3)), (60, True, (2, 1)), (50, True, (1, 0)), (40, True, (1, 0)),
+                                       (60, False, (2, 0)), (50, False, (1, 0)), (80, False, (2, 3))):
+            self.assertEqual(self.kind(posted, town), [expected], (posted, town))
+
+    def test_only_signs_that_are_near_many_and_of_one_mind(self):
+        self.assertEqual(self.kind(50, first=3000), [(2, 1)])
+        self.assertEqual(self.kind(50, metres=800), [(2, 1)])
+        self.assertEqual(self.kind(50, other=60), [(2, 1)])
+        self.assertEqual(self.kind(50, name="Nguyễn Hữu Thọ"), [(2, 1)])
+
+    def test_on_a_two_way_road_only_the_lower_number(self):
+        self.assertEqual(self.kind(50, False, lanes=0), [(0, 0)])
+        self.assertEqual(self.kind(80, True, lanes=0), [(0, 1)])
+
+    def test_a_posted_road_keeps_the_kind_by_the_law(self):
+        # Or nobody could see any more how good the law is.
+        self.assertEqual(self.kind(50, own=50), [(2, 1)])
+
+
 class AlongTheRoad(unittest.TestCase):
     """The zone of a place is that of the road around it: a rider sees no number that comes and goes."""
 

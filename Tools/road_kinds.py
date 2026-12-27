@@ -26,7 +26,9 @@ How the kind is found
 4. Pieces of one road are put in a row (strokes). What lasts only a moment there
    takes the kind of its neighbours: tags change at every crossing, the number
    for the rider does not.
-5. The small streets have no line. A map of small cells says where the towns are,
+5. Where the signs on the rest of the road close by agree about another number,
+   that is the better guess, see follow_own_signs.
+6. The small streets have no line. A map of small cells says where the towns are,
    see built_up_cells: there the 50 of such a street is certain.
 """
 
@@ -959,6 +961,58 @@ def mark_zones(strokes, roads, centres):
 
 
 # --------------------------------------------------------------------------
+# The signs on other pieces of the same road
+# --------------------------------------------------------------------------
+
+OWN_REACH_M = 3000.0             # so near they stand
+OWN_SIGNS_M = 1000               # so many metres have to have one
+OWN_SHARE = 0.8                  # and so many of these metres have to say the same
+
+
+def follow_own_signs(roads):
+    """A piece without a sign takes the number that the signs say on the rest of the road close by, as the better guess.
+
+    On roads with a median they are right on nine kilometres in ten where the law would have said another number (each posted way
+    judged by the others of its name). A number above the one of the law is not taken over on two way roads: around Ho Chi Minh City
+    it is right on two in three, and for a car it is mostly 60, which the law does not know there. Posted roads keep what the law
+    says of them, so that they still show how good it is.
+    """
+    named = {}
+    for index, road in enumerate(roads):
+        if (road.key and road.cls in (1, 2, 3, 4) and road.length and not road.takes_over
+                and not road.flags & (base.F_EXPRESSWAY | base.F_NO_MOTORBIKES)):
+            named.setdefault(road.key, []).append(index)
+    found = []
+    for indexes in named.values():
+        if not any(roads[index].speed for index in indexes):
+            continue
+        middles = dict((index, roads[index].place(roads[index].length / 2.0)) for index in indexes)
+        medians = dict((index, value_at(roads[index].median, roads[index].length / 2.0)) for index in indexes)
+        for index in indexes:
+            if roads[index].speed:
+                continue
+            signs = {}
+            for other in indexes:
+                if (roads[other].speed and medians[other] == medians[index] and base.metres(middles[index], middles[other]) <= OWN_REACH_M):
+                    number = max(50, road_measure.posted_for("motorbike", roads[other]))
+                    signs[number] = signs.get(number, 0) + int(round(roads[other].length))
+            total = sum(signs.values())
+            if total >= OWN_SIGNS_M:
+                number = max(sorted(signs), key=signs.get)
+                if signs[number] >= OWN_SHARE * total:
+                    found.append((roads[index], medians[index], number))
+    for road, median, number in found:
+        if median and number <= 50:
+            # The file knows no 50 for a road with a median, but it knows it for one lane.
+            road.median = [(0.0, road.length, 0)]
+            road.zones = [(0.0, road.length, LIKELY_BUILT_UP)]
+        elif number <= (60 if median else 50):
+            road.zones = [(start, end, LIKELY_BUILT_UP if zone >= OUTSIDE else zone) for start, end, zone in road.zones]
+        elif median:
+            road.zones = [(start, end, zone if zone == OUTSIDE else LIKELY_OUTSIDE) for start, end, zone in road.zones]
+
+
+# --------------------------------------------------------------------------
 # Links and roundabouts
 # --------------------------------------------------------------------------
 
@@ -1409,6 +1463,7 @@ def work_out(country, note=lambda text: None, reported=()):
     smooth_medians(strokes, roads)
     mark_zones(strokes, roads, Centres(country.places))
     note("zones")
+    follow_own_signs(roads)
     follow_the_road(roads)
     note("links and roundabouts")
     rest = find_strokes(roads, lambda road: road.takes_over and not road.flags & base.F_EXPRESSWAY)
