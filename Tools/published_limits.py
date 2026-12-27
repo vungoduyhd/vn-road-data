@@ -15,7 +15,8 @@ and tells which part of which way gets which number.
     the road of that name that is connected with it. So it never gets onto a road of
     the same name in another town.
   * Links, service roads and small streets never get a number, a road beside the road
-    ("song hanh", "duong gom") only when the row names it.
+    ("song hanh", "duong gom") only when the row names it. A line for both directions
+    beside the two sides of the road is one of those, whatever its name.
   * Where the motorbikes have lines of their own beside the big lanes, a row for the
     lanes of the motorbikes counts on those and a row for the lanes of the cars on the
     others. Elsewhere both count on the road itself, each for its own vehicle alone.
@@ -512,7 +513,8 @@ class Track(object):
 def lanes_of(roads):
     """{way id: "cars" or "motorbikes"} where two lines run in one direction: the outer one is for the motorbikes.
 
-    Of three lines side by side only the outermost one is theirs.
+    Of three lines side by side only the outermost one is theirs. "beside" is a line for both directions that runs
+    beside the lines for one direction: it leads to the houses or turns around below a bridge.
     """
     grid = Grid()
     for road in roads:
@@ -521,8 +523,6 @@ def lanes_of(roads):
                 grid.add(a, b, road.way_id)
     found = {}
     for road in roads:
-        if not road.oneway:
-            continue
         parts = max(1, int(round(road.length / OUTER_STEP_M)))
         left = right = 0
         for part in range(parts):
@@ -539,16 +539,19 @@ def lanes_of(roads):
                 sx, sy = (start[1] - place[1]) * shrink, (start[0] - place[0]) * M
                 ex, ey = (end[1] - start[1]) * shrink, (end[0] - start[0]) * M
                 along = ex * x + ey * y
-                if along <= 0.0 or along < OUTER_COS * math.hypot(ex, ey):
+                if abs(along) < OUTER_COS * math.hypot(ex, ey) or not along or road.oneway and along < 0.0:
                     continue
                 share = -(sx * x + sy * y) / along
                 if -0.02 <= share <= 1.02:
                     side = -(sx + share * ex) * y + (sy + share * ey) * x
-                    if OUTER_MIN_M <= abs(side) <= OUTER_MAX_M:
-                        sides.add(side > 0.0)
+                    if OUTER_MIN_M <= abs(side) <= (OUTER_MAX_M if road.oneway else BESIDE_M):
+                        sides.add(side > 0.0 if road.oneway else True)
             left += True in sides
             right += False in sides
-        if 2 * right >= parts:
+        if not road.oneway:
+            if 2 * left >= parts:
+                found[road.way_id] = "beside"
+        elif 2 * right >= parts:
             found[road.way_id] = "cars"
         elif 2 * left >= parts:
             found[road.way_id] = "motorbikes"
@@ -592,6 +595,8 @@ def roads_of(row, index):
         places = net.connected([place for distance, place, _ in near if distance <= near[0][0] + JOIN_M])
         parts = [(road, 0.0, road.length) for road in roads if road.points[0] in places]
     lanes = lanes_of([road for road, _, _ in parts])
+    if not row.is_frontage:
+        parts = [part for part in parts if lanes.get(part[0].way_id) != "beside"]
     if len(row.ends) == 1:
         # A road with a line for each direction is as long as one of them.
         length = sum(road.length * (0.5 if road.oneway else 1.0) for road, _, _ in parts

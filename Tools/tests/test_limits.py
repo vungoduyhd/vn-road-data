@@ -283,6 +283,16 @@ class WhichRoadsTests(LimitsTestCase):
         self.assertEqual([road[5][1] for road in self.roads()], [40])
 
 
+    def test_a_line_for_both_directions_beside_the_two_sides_of_the_road(self):
+        self.way([(0, 10), (2000, 10)], oneway="yes")
+        self.way([(2000, -10), (0, -10)], oneway="yes")
+        self.way([(1500, 40), (500, 40)])                               # to the houses, with the name of the road
+        self.way([(2000, 10), (4000, 10)])                              # here the road itself is one line
+        self.lay(row([(0, 10), (4000, 10)], 60, 60))
+        self.assertEqual([(road[5], road[6]) for road in self.roads()],
+                         [((0, 10), (2000, 10)), ((2000, -10), (0, -10)), ((2000, 10), (4000, 10))])
+
+
 class LanesTests(LimitsTestCase):
 
     def test_the_lanes_for_motorbikes_beside_the_big_ones(self):
