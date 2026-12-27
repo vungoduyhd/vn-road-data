@@ -3,6 +3,7 @@
 
     python3 hourly.py --work DIR (--release NAME | --to DIR)
                       [--first PACK] [--history FILE] [--tests DIR]
+                      [--signs ADDRESS]
                       [--started-by hand|schedule|itself] [--accept-loss]
 
 One run does this:
@@ -24,6 +25,11 @@ One run does this:
    any kind of point that there are at least 40 of or of any kind of turn with
    at least 200, compared with the published one. When such a loss is real, one
    run by hand with --accept-loss publishes it all the same.
+   The signs that riders have written down come from the server at --signs, see
+   rider_signs.py. They may come and go: whatever happens to that server or to
+   its list, the rest of the pack is published. DIR/signs.tsv holds the last
+   good list, which stands in for up to 14 days. A list that is ten times as
+   long as an hour ago waits for a run by hand with --accept-loss.
 4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
@@ -68,6 +74,7 @@ import urllib.request
 
 import build_vn_pack as builder
 import pack_changes
+import rider_signs
 
 HOURS = "https://planet.openstreetmap.org/replication/hour"
 EXTRACT = "https://download.geofabrik.de/asia/vietnam-latest.osm.pbf"
@@ -472,16 +479,45 @@ class Roads(object):
             os.remove(path)
         log("added %d hours, up to %s" % (len(files), text_of(hour.time)))
 
-    def build(self):
-        """The pack that these roads make, as bytes."""
+    def build(self, signs=None):
+        """The pack that these roads make, as bytes. signs is the list of the
+        signs that riders have written down, or None."""
         picked, pack = self._path("vn.osm"), self._path(PACK)
         self._pick(self.file, picked, builder.osmium_filters())
-        code = builder.main(["--osm-file", picked, "--osm-timestamp",
-                             text_of(self.hour.time), "--out", pack])
+        arguments = ["--osm-file", picked, "--osm-timestamp",
+                     text_of(self.hour.time), "--out", pack]
+        code = self._build_with(signs, arguments) if signs else None
+        if code != 0:
+            code = builder.main(arguments)
         if code != 0:
             raise Refused("build_vn_pack.py ended with %d, see above" % code)
         with open(pack, "rb") as handle:
             return handle.read()
+
+    def _build_with(self, signs, arguments):
+        """The same with these signs. None when it goes wrong: then the pack
+        is made without them, and nobody waits for the rest."""
+        border, beside = self._path("signs.poly"), self._path("beside.osm")
+        try:
+            with open(signs, "rb") as handle:
+                found, _ = rider_signs.read_list(
+                    handle.read(), time.strftime("%Y-%m-%d"))
+            if not found:
+                return None
+            with open(border, "w", encoding="ascii") as handle:
+                handle.write(rider_signs.surroundings(found))
+            # The file for the pack has the roads with a limit. A sign stands
+            # beside any road, so take all of them around the signs.
+            osmium("extract", "--overwrite", "--strategy", "complete_ways",
+                   "--polygon", border, "-o", beside, self.file)
+            code = builder.main(arguments + ["--signs", signs,
+                                             "--signs-roads", beside])
+        except Exception:
+            log(traceback.format_exc())
+            code = None
+        if code != 0:
+            warn("this hour goes without the signs of riders, see the log")
+        return code
 
     def end_well(self):
         """After the publication. Raises what keeps the newest hours away."""
@@ -796,6 +832,18 @@ def add_to_history(history, now, pack):
             counts["ways"]))
 
 
+def signs_of_riders(args, now):
+    """The list of their signs that counts now, None without one. Nothing that
+    happens to it may keep back the roads."""
+    try:
+        return args.signs and rider_signs.newest_list(
+            args.work, args.signs, now, warn, args.accept_loss)
+    except Exception:
+        log(traceback.format_exc())
+        warn("no signs of riders, see the log")
+        return None
+
+
 def exit_code(problem, roads, now, started_by):
     """0 for a trouble that nobody has to know of, see the module docstring."""
     if started_by == "hand":
@@ -828,7 +876,7 @@ def run(args, now):
         if args.first:
             with open(args.first, "rb") as handle:
                 first = handle.read()
-        pack = roads.build()
+        pack = roads.build(signs_of_riders(args, now))
         if args.started_by == "schedule" and not was_at_work:
             # The folder may get lost every time. The published data tell, too.
             before = published_pack(place, place.names())
@@ -875,12 +923,16 @@ def main(argv=None):
                         help="gets a line every week")
     parser.add_argument("--tests", metavar="DIR",
                         help="the tests that a changed tool has to pass first")
+    parser.add_argument("--signs", metavar="ADDRESS",
+                        help="where the list of the signs is that riders have "
+                             "written down (default: the pack has none)")
     parser.add_argument("--started-by", default="hand",
                         choices=("hand", "schedule", "itself"),
                         help="decides which trouble is a failure, see the "
                              "head of the file (default: hand)")
     parser.add_argument("--accept-loss", action="store_true",
-                        help="publish also when over 25 percent are gone")
+                        help="publish also when over 25 percent are gone, or "
+                             "with ten times as many signs of riders")
     args = parser.parse_args(argv)
     if args.accept_loss and args.started_by != "hand":
         parser.error("--accept-loss is for a run by hand")

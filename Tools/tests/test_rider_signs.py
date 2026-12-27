@@ -1,21 +1,27 @@
 """The signs that riders write down: from the server's list to the S lines.
 
 All signs here are made up, at places that everybody knows: the market of Ben
-Thanh in Ho Chi Minh City and the lake of Hoan Kiem in Ha Noi.
+Thanh in Ho Chi Minh City and the lake of Hoan Kiem in Ha Noi. No test asks the
+living server, a small one on this computer plays it.
 """
 
 import datetime
 import math
 import os
 import random
+import socket
 import time
 import unittest
+from unittest import mock
 
+import test_hourly
 from pack_support import OsmXml, PackTestCase, builder, stamp
 
+import hourly
 import pack_changes
 import rider_signs
 
+HOUR = 3600
 TODAY = time.strftime("%Y-%m-%d")
 STAMP = stamp()
 BEN_THANH = 1077250, 10669800
@@ -481,6 +487,226 @@ class PackTests(PackTestCase):
         self.assertEqual(len(self.lines("new.wnpack", "S ")), 5000)
         self.assertLess(len(self.read("new.wnpack"))
                         - len(self.read("without.wnpack")), 165000)
+
+
+# --------------------------------------------------------------------------
+
+def osmium_with_borders(command, *arguments):
+    """The stand-in for osmium-tool, and one more thing: it cuts along the
+    border that it is told."""
+    if command != "extract":
+        return test_hourly.fake_osmium(command, *arguments)
+    options = dict(zip(arguments, arguments[1:]))
+    assert options["--strategy"] == "complete_ways"
+    with open(options["--polygon"], encoding="ascii") as handle:
+        rings = rings_of(handle.read())
+    everything = {test_hourly._key(element): element
+                  for element in test_hourly._elements(arguments[-1])}
+    inside = {key for key, element in everything.items()
+              if key[0] == "node" and is_inside(
+                  rings, float(element.get("lon")), float(element.get("lat")))}
+    chosen = [element for key, element in everything.items() if key in inside
+              or inside.intersection(test_hourly._references(element))]
+    test_hourly._write(options["-o"], test_hourly._with_references(
+        chosen, everything))
+    return ""
+
+
+class HourTestCase(test_hourly.HourlyTestCase):
+    """A road runs past the market that the file for the pack does not have: it
+    is a small one, and the map knows no limit there."""
+
+    def setUp(self):
+        super().setUp()
+        osm = self.map_after_three_hours()
+        osm.nodes += [(900 + number, spot(0, east), {}, {"version": "1"})
+                      for number, east in enumerate((-300, 300))]
+        test_hourly.road(osm, 90, (900, 901), highway="residential")
+        self.put_extract(osm, test_hourly.START + 3 * HOUR + 60)
+        self.address = self.server.address + "/v1/signs.tsv"
+        for name, value in (("WAITS_S", (0, 0)), ("SILENCE_S", 0.3),
+                            ("LONGEST_S", 0.3)):
+            patch = mock.patch.object(rider_signs, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def use_osmium(self):
+        patch = mock.patch.object(hourly, "osmium", osmium_with_borders)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def hand_out(self, *lines):
+        self.server.files["/v1/signs.tsv"] = listing(*lines)
+
+    def run_at(self, hours, *more, by="itself"):
+        """A run so many hours after the first one. It has to go well, and the
+        S lines that are published then come back."""
+        code, self.text = self.go("--signs", self.address, *more,
+                                  now=self.now + hours * HOUR, by=by)
+        self.assertEqual(code, 0, self.text)
+        return self.signs()
+
+    def signs(self):
+        return self.lines("out/vn.wnpack", "S ")
+
+    def kept(self):
+        return os.path.exists(os.path.join(self.path("work"), "signs.tsv"))
+
+
+class RoadsAroundTests(HourTestCase):
+
+    def test_from_the_server_to_the_phone(self):
+        self.assertEqual(self.run_at(0), [])
+        self.assertIn("no signs of riders: no answer: HTTP Error 404",
+                      self.text)
+        base = self.published()
+        # Two signs close to each other, so the pieces around them touch.
+        self.hand_out(line(), line(HOAN_KIEM), line(kmh="fast"),
+                      line((1077260, 10669600), kind="town", kmh=0))
+        self.assertEqual(self.run_at(1), ["S 0 50 1077250 10669800 90 1 1",
+                                          "S 1 0 1077260 10669600 90 1 1"])
+        self.assertNotIn("::warning::", self.text)
+        changes = self.published("vn.wnchanges")
+        self.assertIn(b"\nS 0 50 1077250 10669800 90 1 1\n", changes)
+        self.assertEqual(pack_changes.Changes(changes).apply(base),
+                         self.published())
+        # The road itself is not there: nobody has told its limit to the map.
+        self.assertEqual(self.limits(), [50, 40, 30])
+
+    def test_the_same_signs_an_hour_later_are_nothing_new(self):
+        self.hand_out(line(), line(kind="town", kmh=0))
+        self.run_at(0)
+        before = self.published(), self.published("vn.wnchanges")
+        self.hand_out(line(kind="town", kmh=0), line(road="another name"))
+        self.let_hours_pass(4, 4)
+        self.assertEqual(len(self.run_at(1)), 2)
+        self.assertIn("nothing new", self.text)
+        self.assertEqual((self.published(), self.published("vn.wnchanges")),
+                         before)
+
+
+class WithOsmiumTests(RoadsAroundTests):
+    """The same with the real osmium-tool."""
+
+    use_osmium = test_hourly.WithOsmiumTests.use_osmium
+    as_extract = test_hourly.WithOsmiumTests.as_extract
+
+
+class ServerTests(HourTestCase):
+
+    def test_nobody_is_asked_without_an_address(self):
+        with mock.patch.object(rider_signs, "fetch") as fetch:
+            self.assertEqual(self.go()[0], 0)
+        fetch.assert_not_called()
+        self.assertEqual(self.signs(), [])
+        self.assertFalse(self.kept())
+
+    def test_whatever_the_server_does_the_hour_goes_well(self):
+        """And the signs of the hour before stay."""
+        self.hand_out(line())
+        signs = self.run_at(0)
+        self.assertEqual(len(signs), 1)
+        whole = listing(line(kmh=60))
+        flood = listing(*[line((1077250, 10669550 + number))
+                          for number in range(501)])
+        for hour, (answer, reason) in enumerate((
+                (404, "HTTP Error 404"), (503, "HTTP Error 503"),
+                (SORRY, "it does not begin with"), (b"", "not begin with"),
+                (listing("limit 50"), "none of its 1 lines"),
+                (listing("#" * 2000000), "over 2000000 bytes"),
+                (test_hourly.Slow(whole, 0.2), "too slow"),
+                (flood, "it has 501 lines, the last one had 1")), 1):
+            self.server.files["/v1/signs.tsv"] = answer
+            self.server.asked.clear()
+            self.assertEqual(self.run_at(hour), signs, reason)
+            self.assertRegex(self.text, "::warning::the signs of riders are "
+                             "the ones of 2026-12-25T03:11:40Z: .*" + reason)
+            self.assertEqual(self.server.asked.count("/v1/signs.tsv"),
+                             1 if "no answer" not in self.text else 2, reason)
+        # One that takes the call and says nothing, and one that is not there.
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            self.address = "http://127.0.0.1:%d/" % silent.getsockname()[1]
+            self.assertEqual(self.run_at(9), signs)
+        self.assertEqual(self.run_at(10), signs)
+        self.assertIn("no answer", self.text)
+        self.address = self.server.address + "/v1/signs.tsv"
+        self.server.files["/v1/signs.tsv"] = whole
+        self.assertEqual(self.run_at(11), ["S 0 60 1077250 10669800 90 1 1"])
+
+    def test_they_stay_for_14_days(self):
+        self.hand_out(line())
+        self.run_at(0)
+        self.server.files["/v1/signs.tsv"] = 503
+        self.let_hours_pass(4, 14 * 24 + 4)
+        self.assertEqual(len(self.run_at(14 * 24)), 1)
+        self.assertTrue(self.kept())
+        self.assertEqual(self.run_at(14 * 24 + 1), [])
+        self.assertIn("no signs of riders: no answer", self.text)
+        self.assertFalse(self.kept(), "nobody needs it any more")
+
+    def test_they_come_and_go(self):
+        """All at once, and no guard holds back the rest."""
+        lines = [line((1077250, 10669550 + number)) for number in range(400)]
+        for hour, count in enumerate((400, 0, 400, 3)):
+            self.hand_out(*lines[:count])
+            self.assertEqual(len(self.run_at(hour)), count)
+            self.assertNotIn("::warning::", self.text)
+
+    def test_a_flood_waits_for_somebody_who_looks(self):
+        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        self.hand_out(*lines[:51])
+        self.assertEqual(len(self.run_at(0)), 51)
+        self.hand_out(*lines)
+        self.assertEqual(len(self.run_at(1)), 501, "not even ten times")
+        self.hand_out(*lines[:50])
+        self.assertEqual(len(self.run_at(2)), 50)
+        self.hand_out(*lines)
+        self.assertEqual(len(self.run_at(3)), 50)
+        self.assertIn("it has 501 lines, the last one had 50", self.text)
+        self.assertEqual(len(self.run_at(4, "--accept-loss", by="hand")), 501)
+        self.assertEqual(len(self.run_at(5)), 501)
+
+    def test_a_trouble_with_the_signs_alone(self):
+        """The pack comes without them then, and the next one has them."""
+        self.hand_out(line())
+        cut, main = hourly.osmium, builder.main
+
+        def no_pieces(command, *arguments):
+            if command == "extract":
+                raise hourly.Trouble("osmium extract: no memory")
+            return cut(command, *arguments)
+
+        def refuse(arguments):
+            return 1 if "--signs" in arguments else main(arguments)
+
+        for target, name, broken in (
+                (hourly, "osmium", no_pieces), (builder, "main", refuse),
+                (rider_signs, "surroundings", None),
+                (rider_signs, "newest_list", None),
+                (rider_signs, "signs_for_pack", None)):
+            with mock.patch.object(target, name, broken):
+                self.assertEqual(self.run_at(0), [], name)
+            self.assertIn("::warning::", self.text)
+            self.assertEqual(self.limits(), [50, 40, 30])
+            self.assertEqual(len(self.run_at(0)), 1)
+
+    def test_a_damaged_list_in_the_folder(self):
+        """It counts for nothing, and it is not in the way of a new one."""
+        self.run_at(0)
+        good = listing(line())
+        for blob in (b"", SORRY, good, b"\n# fetched 1\n"):
+            for answer, count in ((503, 0), (good, 1)):
+                with open(os.path.join(self.path("work"), "signs.tsv"),
+                          "wb") as handle:
+                    handle.write(blob)
+                self.server.files["/v1/signs.tsv"] = answer
+                self.assertEqual(len(self.run_at(1)), count)
+
+    def test_nobody_reads_in_the_log_where_a_sign_stands(self):
+        self.hand_out(line(), line(HOAN_KIEM), line(kmh=77))
+        self.run_at(0)
+        for word in ("10669800", "10585420", "L\\xea", "77\\t"):
+            self.assertNotIn(word, self.text)
 
 
 if __name__ == "__main__":
