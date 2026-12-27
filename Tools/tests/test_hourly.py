@@ -390,6 +390,10 @@ class HourlyTestCase(PackTestCase):
                                   self.server.address + "/latest.osm.pbf"),
                 mock.patch.object(hourly, "BORDER",
                                   self.server.address + "/vietnam.poly"),
+                # These small maps have none of the roads in the table of the
+                # project, and a pack without them would not be written.
+                mock.patch.object(builder.published_limits, "read_table",
+                                  return_value=[]),
                 mock.patch.dict(os.environ, about_github(self.server),
                                 GITHUB_OUTPUT=self.output)):
             target.start()
@@ -622,6 +626,28 @@ class RoadsTests(HourlyTestCase):
         code, text = self.go()
         self.assertEqual(code, 0, text)
         self.assertEqual(self.limits(), [50, 40, 30])
+
+
+    def test_a_road_without_a_limit_gets_the_published_one(self):
+        self.go()
+        before = self.limits()
+        new = OsmXml()
+        node(new, 50, 10.65, 106.0)
+        node(new, 51, 10.65, 106.01)
+        new.way(14, (50, 51), {"highway": "primary", "name": "QL.22"},
+                version="1")
+        self.put_hour(4, change(new), newest=True)
+        row = builder.published_limits.Row("\t".join((
+            "Qu\u1ed1c l\u1ed9 22", "10.6500,106.0050", "", "50", "all",
+            "2024", "", "tphcm-1/1", "x")), "2026-12-28")
+        with mock.patch.object(builder.published_limits, "read_table",
+                               return_value=[row]):
+            code, text = self.go(now=self.now + HOUR)
+        self.assertEqual(code, 0, text)
+        # In the order of the pack, and 0 is the limit for cars: it has none.
+        self.assertEqual(self.limits(), [before[0], before[1], 0, before[2]])
+        self.assertIn(b"\nW 0 50 0 0 0 2 1065000 10600000 ",
+                      self.published())
 
 
 class WithOsmiumTests(RoadsTests):

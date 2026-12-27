@@ -11,17 +11,18 @@ Nguyễn Hữu Cảnh	10.79763,106.72100		60	motorbikes	2016-03-01		tphcm-7/2	TP
 Nguyễn Văn Linh	10.68982,106.59533 10.75279,106.72845		50	motorbikes	2017-01-21		tphcm-3/3	TP.HCM: Quốc lộ 1 - Huỳnh Tấn Phát
 Nguyễn Văn Linh	10.69261,106.60537		50	motorbikes	2026-04-06		tphcm-6/2	TP.HCM: cả tuyến
 Nguyễn Văn Linh	10.68982,106.59533 10.73799,106.72145	80		cars	2016-03-01		tphcm-7/4	TP.HCM: Quốc lộ 1 - Nguyễn Thị Thập
-Phạm Ngọc Thạch	11.00500,106.66651	60	60	all	2023-12-14		tphcm-9/1	TP.HCM: cả tuyến
 Quốc lộ 1	10.72355,106.60163 10.84238,106.61523		50	motorbikes	2022-04-08		tphcm-10/1	TP.HCM: vòng xoay An Lạc - vòng xoay An Sương
 Quốc lộ 1|Đỗ Mười|Lê Đức Anh|Lê Khả Phiêu	10.89827,106.82994 10.72355,106.60163		50	motorbikes	2017-01-21		tphcm-3/4	TP.HCM: cầu Tân Vạn - nút giao An Lạc
 Quốc lộ 22|Lê Quang Đạo|Phan Văn Khải	10.84299,106.61542 10.97415,106.47697		50	motorbikes	2017-01-21		tphcm-3/2	TP.HCM: Quốc lộ 1 - Nguyễn Văn Hoài
 Võ Văn Kiệt	10.76797,106.70233 10.73452,106.63493		50	motorbikes	2017-01-21		tphcm-3/5	TP.HCM: hầm sông Sài Gòn - cầu Lò Gốm
 Võ Văn Kiệt	10.71714,106.60094 10.73452,106.63493	80		cars	2016-03-01		tphcm-7/5	TP.HCM: Quốc lộ 1 - cầu Lò Gốm
-# Các dòng dưới đây đang tắt: so ngày 27/12/2026 thì chưa tới ba phần tư số km khớp với số trên OpenStreetMap.
+# Các dòng dưới đây đang tắt. Không ghi lý do khác thì là vì chưa tới ba phần tư số km khớp với số trên OpenStreetMap (so ngày 27/12/2026).
 # tphcm-7/1: khớp bản đồ 9.3 trên 12.6 km.
 #Mai Chí Thọ	10.77042,106.71039 10.80644,106.75474	80		cars	2016-03-01		tphcm-7/1	TP.HCM: cả tuyến
 # tphcm-7/3: khớp bản đồ 2.1 trên 4.1 km.
 #Nguyễn Hữu Cảnh	10.79763,106.72100	70		cars	2016-03-01		tphcm-7/3	TP.HCM: cả tuyến
+# tphcm-9/1: ở đây chỉ có biển khu đông dân cư, không có biển ghi số. 60 là số theo luật, app tự tính được.
+#Phạm Ngọc Thạch	11.00500,106.66651	60	60	all	2023-12-14		tphcm-9/1	TP.HCM: cả tuyến
 # danang-1: khớp bản đồ 0.0 trên 17.8 km.
 #Võ Chí Công|Đường tỉnh 619	15.59313,108.53159 15.53622,108.58586	60	60	all	2026-06-17		danang-1/1	Đà Nẵng: Km43+000 (giao QL40B) - Km51+600
 # hanoi-1: khớp bản đồ 0.0 trên 14.8 km.
