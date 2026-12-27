@@ -1,61 +1,58 @@
 # Dòng có dấu # ở đầu là đang tắt, app không dùng. Lý do ghi ngay trên từng nhóm, ở cuối tệp.
-road	at	cars	motorbikes	lanes	since	until	source	stretch
-Phạm Hùng	9.61576,106.00718	50	50	all	2026-04-07		cantho-1/1	Cần Thơ: cả tuyến ở phường Sóc Trăng
-Tôn Đức Thắng	9.62986,105.98692	50	50	all	2026-04-07		cantho-1/2	Cần Thơ: cả tuyến ở phường Sóc Trăng
-Xuân Diệu	13.77159,109.24069	30	30	all	2025-08-01		gialai-1/1	Gia Lai: cả đường, 3,5 km dọc biển
-Đồng Văn Cống	10.78762,106.74966 10.77350,106.76850		50	motorbikes	2017-01-21		tphcm-3/6	TP.HCM: Mai Chí Thọ - Nguyễn Thị Định
-Đồng Văn Cống	10.78762,106.74966 10.77350,106.76850	70		cars	2016-03-01		tphcm-7/6	TP.HCM: cả tuyến
-Kinh Dương Vương	10.75385,106.63415 10.72614,106.60407		50	motorbikes	2017-01-21		tphcm-3/1	TP.HCM: nút giao Phú Lâm - cầu An Lạc
-Mai Chí Thọ	10.77042,106.71039 10.80644,106.75474		60	motorbikes	2026-04-06		tphcm-6/1	TP.HCM: ngoài hầm
-Nguyễn Hữu Cảnh	10.79763,106.72100		60	motorbikes	2016-03-01		tphcm-7/2	TP.HCM: cả tuyến
-Nguyễn Văn Linh	10.68982,106.59533 10.75279,106.72845		50	motorbikes	2017-01-21		tphcm-3/3	TP.HCM: Quốc lộ 1 - Huỳnh Tấn Phát
-Nguyễn Văn Linh	10.69261,106.60537		50	motorbikes	2026-04-06		tphcm-6/2	TP.HCM: cả tuyến
-Nguyễn Văn Linh	10.68982,106.59533 10.73799,106.72145	80		cars	2016-03-01		tphcm-7/4	TP.HCM: Quốc lộ 1 - Nguyễn Thị Thập
-Quốc lộ 1	10.72355,106.60163 10.84238,106.61523		50	motorbikes	2022-04-08		tphcm-10/1	TP.HCM: vòng xoay An Lạc - vòng xoay An Sương
-Quốc lộ 1|Đỗ Mười|Lê Đức Anh|Lê Khả Phiêu	10.89827,106.82994 10.72355,106.60163		50	motorbikes	2017-01-21		tphcm-3/4	TP.HCM: cầu Tân Vạn - nút giao An Lạc
-Quốc lộ 22|Lê Quang Đạo|Phan Văn Khải	10.84299,106.61542 10.97415,106.47697		50	motorbikes	2017-01-21		tphcm-3/2	TP.HCM: Quốc lộ 1 - Nguyễn Văn Hoài
-Võ Văn Kiệt	10.76797,106.70233 10.73452,106.63493		50	motorbikes	2017-01-21		tphcm-3/5	TP.HCM: hầm sông Sài Gòn - cầu Lò Gốm
-Võ Văn Kiệt	10.71714,106.60094 10.73452,106.63493	80		cars	2016-03-01		tphcm-7/5	TP.HCM: Quốc lộ 1 - cầu Lò Gốm
-# Các dòng dưới đây đang tắt. Không ghi lý do khác thì là vì chưa tới ba phần tư số km khớp với số trên OpenStreetMap (so ngày 27/12/2026).
+road	at	cars	motorbikes	lanes	since	until	wins	source	stretch
+Phạm Hùng	9.61020,105.97770 9.61316,105.99506	50	50	all	2026-04-07			cantho-1/1	Cần Thơ: 2 km đầu tính từ Tôn Đức Thắng, phần có nhà ở phường Sóc Trăng
+Tôn Đức Thắng	9.62986,105.98692	50	50	all	2026-04-07			cantho-1/2	Cần Thơ: cả tuyến ở phường Sóc Trăng
+Xuân Diệu	13.77159,109.24069	30	30	all	2025-08-01			gialai-1/1	Gia Lai: cả đường, 3,5 km dọc biển
+Cầu Nhật Tân	21.09837,105.82323	80		cars	2026-09-27	2027-03-27	yes	hanoi-1/1	Hà Nội: cả cầu, hai chiều
+Cầu Nhật Tân	21.09880,105.82372		40	motorbikes	2026-09-27		yes	hanoi-1/2	Hà Nội: cả cầu, hai chiều
+Đại lộ Vinh - Cửa Lò	18.69860,105.67518 18.76783,105.72610	80		cars	2024-11-15			nghean-1/1	Nghệ An: Km0+000 - Km9+680, hai chiều
+Đại lộ Vinh - Cửa Lò	18.69860,105.67518 18.76783,105.72610		60	motorbikes	2024-11-15		yes	nghean-1/2	Nghệ An: Km0+000 - Km9+680, hai chiều, làn hỗn hợp bên cạnh
+Đại lộ Vinh - Cửa Lò	18.76783,105.72610 18.77367,105.73512	60		all	2024-11-15			nghean-1/3	Nghệ An: Km9+680 - Km10+832 (giao đường Bình Minh)
+Đại lộ Vinh - Cửa Lò	18.76783,105.72610 18.77367,105.73512		60	all	2024-11-15		yes	nghean-1/4	Nghệ An: Km9+680 - Km10+832 (giao đường Bình Minh)
+Đồng Văn Cống	10.78762,106.74966 10.77350,106.76850		50	motorbikes	2017-01-21			tphcm-3/6	TP.HCM: Mai Chí Thọ - Nguyễn Thị Định
+Đồng Văn Cống	10.78762,106.74966 10.77350,106.76850	70		cars	2016-03-01			tphcm-7/6	TP.HCM: cả tuyến
+Hầm sông Sài Gòn|Hầm Thủ Thiêm	10.76970,106.70792	60		cars	2026-12-27			tphcm-2/1	TP.HCM: trong hầm
+Hầm sông Sài Gòn|Hầm Thủ Thiêm	10.76970,106.70792		40	motorbikes	2026-12-27		yes	tphcm-2/2	TP.HCM: trong hầm
+Kinh Dương Vương	10.75385,106.63415 10.72614,106.60407		50	motorbikes	2017-01-21			tphcm-3/1	TP.HCM: nút giao Phú Lâm - cầu An Lạc
+Mai Chí Thọ	10.77042,106.71039 10.80644,106.75474		60	motorbikes	2026-04-06			tphcm-6/1	TP.HCM: ngoài hầm
+Mỹ Phước - Tân Vạn	10.94711,106.74226 11.04673,106.64772	60		all	2024-08-17			tphcm-8/1	TP.HCM: Kho logistics TBS (Dĩ An) - giao Đường tỉnh 741 (Thủ Dầu Một)
+Mỹ Phước - Tân Vạn	10.94711,106.74226 11.04673,106.64772		60	motorbikes	2024-08-17			tphcm-8/2	TP.HCM: Kho logistics TBS (Dĩ An) - giao Đường tỉnh 741 (Thủ Dầu Một)
+Mỹ Phước - Tân Vạn	10.99678,106.68364 11.03938,106.65121		60	motorbikes	2024-08-17		yes	tphcm-8/3	TP.HCM: Điện Biên Phủ - Võ Văn Kiệt (Thủ Dầu Một)
+Nguyễn Hữu Cảnh	10.79763,106.72100		60	motorbikes	2016-03-01			tphcm-7/2	TP.HCM: cả tuyến
+Nguyễn Văn Linh	10.68982,106.59533 10.73799,106.72145	80		cars	2016-03-01			tphcm-7/4	TP.HCM: Quốc lộ 1 - Nguyễn Thị Thập
+Nguyễn Văn Linh	10.68982,106.59533 10.75279,106.72845		50	motorbikes	2017-01-21			tphcm-3/3	TP.HCM: Quốc lộ 1 - Huỳnh Tấn Phát
+Nguyễn Văn Linh	10.69261,106.60537		50	motorbikes	2026-04-06			tphcm-6/2	TP.HCM: cả tuyến
+Quốc lộ 1	10.72355,106.60163 10.84238,106.61523		50	motorbikes	2022-04-08			tphcm-10/1	TP.HCM: vòng xoay An Lạc - vòng xoay An Sương
+Quốc lộ 1|Đỗ Mười|Lê Đức Anh|Lê Khả Phiêu	10.89827,106.82994 10.72355,106.60163		50	motorbikes	2017-01-21			tphcm-3/4	TP.HCM: cầu Tân Vạn - nút giao An Lạc
+Quốc lộ 13|Đại lộ Bình Dương	10.86874,106.71528 11.10284,106.62405	70		cars	2025-11-20		yes	tphcm-11/1	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 1
+Quốc lộ 13|Đại lộ Bình Dương	10.86874,106.71528 11.10284,106.62405		60	motorbikes	2025-11-20		yes	tphcm-11/3	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 1
+Quốc lộ 13|Đại lộ Bình Dương	11.10284,106.62405 11.35942,106.63060	70		cars	2025-11-20		yes	tphcm-11/2	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 2
+Quốc lộ 13|Đại lộ Bình Dương	11.10284,106.62405 11.35942,106.63060		60	motorbikes	2025-11-20		yes	tphcm-11/4	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 2
+Quốc lộ 22|Lê Quang Đạo	10.84299,106.61542 10.91811,106.56318		50	motorbikes	2026-03-26			tphcm-5/1	TP.HCM: nút giao An Sương - cầu An Hạ
+Quốc lộ 22|Lê Quang Đạo|Phan Văn Khải	10.84299,106.61542 10.97415,106.47697		50	motorbikes	2017-01-21			tphcm-3/2	TP.HCM: Quốc lộ 1 - Nguyễn Văn Hoài
+Quốc lộ 22|Phan Văn Khải	10.91811,106.56318 11.01515,106.40917		50	motorbikes	2026-03-26		yes	tphcm-5/2	TP.HCM: cầu An Hạ - ranh giới Tây Ninh
+Rừng Sác	10.62555,106.80023		60	motorbikes	2017			tphcm-12/6	TP.HCM: cả tuyến, trừ các đoạn thắt hẹp ở cầu
+Võ Văn Kiệt	10.71714,106.60094 10.73452,106.63493	80		cars	2016-03-01			tphcm-7/5	TP.HCM: Quốc lộ 1 - cầu Lò Gốm
+Võ Văn Kiệt	10.76797,106.70233 10.73452,106.63493		50	motorbikes	2017-01-21			tphcm-3/5	TP.HCM: hầm sông Sài Gòn - cầu Lò Gốm
+# Các dòng dưới đây đang tắt. "Khớp bản đồ" là so với số trên OpenStreetMap ngày 27/12/2026.
 # tphcm-7/1: khớp bản đồ 9.3 trên 12.6 km.
-#Mai Chí Thọ	10.77042,106.71039 10.80644,106.75474	80		cars	2016-03-01		tphcm-7/1	TP.HCM: cả tuyến
+#Mai Chí Thọ	10.77042,106.71039 10.80644,106.75474	80		cars	2016-03-01			tphcm-7/1	TP.HCM: cả tuyến
 # tphcm-7/3: khớp bản đồ 2.1 trên 4.1 km.
-#Nguyễn Hữu Cảnh	10.79763,106.72100	70		cars	2016-03-01		tphcm-7/3	TP.HCM: cả tuyến
+#Nguyễn Hữu Cảnh	10.79763,106.72100	70		cars	2016-03-01			tphcm-7/3	TP.HCM: cả tuyến
 # tphcm-9/1: ở đây chỉ có biển khu đông dân cư, không có biển ghi số. 60 là số theo luật, app tự tính được.
-#Phạm Ngọc Thạch	11.00500,106.66651	60	60	all	2023-12-14		tphcm-9/1	TP.HCM: cả tuyến
-# danang-1: khớp bản đồ 0.0 trên 17.8 km.
-#Võ Chí Công|Đường tỉnh 619	15.59313,108.53159 15.53622,108.58586	60	60	all	2026-06-17		danang-1/1	Đà Nẵng: Km43+000 (giao QL40B) - Km51+600
-# hanoi-1: khớp bản đồ 0.0 trên 14.8 km.
-#Cầu Nhật Tân	21.09837,105.82323	80		cars	2026-09-27	2027-03-27	hanoi-1/1	Hà Nội: cả cầu, hai chiều
-#Cầu Nhật Tân	21.09880,105.82372		40	motorbikes	2026-09-27		hanoi-1/2	Hà Nội: cả cầu, hai chiều
-# nghean-1: khớp bản đồ 18.6 trên 38.4 km.
-#Đại lộ Vinh - Cửa Lò	18.69860,105.67518 18.76783,105.72610	80		cars	2024-11-15		nghean-1/1	Nghệ An: Km0+000 - Km9+680, hai chiều
-#Đại lộ Vinh - Cửa Lò	18.69860,105.67518 18.76783,105.72610	60	60	motorbikes	2024-11-15		nghean-1/2	Nghệ An: Km0+000 - Km9+680, hai chiều
-#Đại lộ Vinh - Cửa Lò	18.76783,105.72610 18.77367,105.73512	60	60	all	2024-11-15		nghean-1/3	Nghệ An: Km9+680 - Km10+832 (giao đường Bình Minh)
-# quangninh-1: khớp bản đồ 28.4 trên 50.4 km.
-#Đường ven biển Hạ Long - Cẩm Phả|Trần Quốc Nghiễn	20.95064,107.17509	80	80	all	2026-03		quangninh-1/1	Quảng Ninh: cả tuyến 18,7 km, trừ vài nút giao, chỗ cua và hầm
-# tphcm-1: khớp bản đồ 0.8 trên 6.0 km.
-#Cầu Phú Mỹ	10.73899,106.73290	60		cars	2017		tphcm-1/1	TP.HCM: chân cầu phía quận 7 - chân cầu phía quận 2
-# tphcm-2: khớp bản đồ 3.5 trên 4.7 km.
-#Hầm sông Sài Gòn|Hầm Thủ Thiêm	10.76970,106.70792	60		cars	2026-12-27		tphcm-2/1	TP.HCM: trong hầm
-#Hầm sông Sài Gòn|Hầm Thủ Thiêm	10.76970,106.70792		40	motorbikes	2026-12-27		tphcm-2/2	TP.HCM: trong hầm
-# tphcm-4: khớp bản đồ 41.2 trên 57.7 km.
-#Quốc lộ 22|Lê Quang Đạo	10.84299,106.61542 10.91811,106.56318	80		cars	2026-03-20		tphcm-4/1	TP.HCM: QL1 (An Sương) - cầu An Hạ
-#Quốc lộ 22|Phan Văn Khải	10.91811,106.56318 11.01515,106.40917	80		cars	2026-03-20		tphcm-4/2	TP.HCM: cầu An Hạ - ranh giới Tây Ninh
-# tphcm-5: khớp bản đồ 40.7 trên 56.7 km.
-#Quốc lộ 22|Lê Quang Đạo	10.84299,106.61542 10.91811,106.56318		50	motorbikes	2026-03-26		tphcm-5/1	TP.HCM: nút giao An Sương - cầu An Hạ
-#Quốc lộ 22|Phan Văn Khải	10.91811,106.56318 11.01515,106.40917		50	motorbikes	2026-03-26		tphcm-5/2	TP.HCM: cầu An Hạ - ranh giới Tây Ninh
-# tphcm-8: khớp bản đồ 36.1 trên 54.2 km.
-#Mỹ Phước - Tân Vạn	10.94711,106.74226 11.04673,106.64772	60	60	all	2024-08-17		tphcm-8/1	TP.HCM: Kho logistics TBS (Dĩ An) - giao Đường tỉnh 741 (Thủ Dầu Một)
-# tphcm-11: khớp bản đồ 128.1 trên 220.6 km.
-#Quốc lộ 13|Đại lộ Bình Dương	10.86874,106.71528 11.10284,106.62405	70		cars	2025-11-20		tphcm-11/1	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 1
-#Quốc lộ 13|Đại lộ Bình Dương	11.10284,106.62405 11.35942,106.63060	70		cars	2025-11-20		tphcm-11/2	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 2
-#Quốc lộ 13|Đại lộ Bình Dương	10.86874,106.71528 11.10284,106.62405		60	motorbikes	2025-11-20		tphcm-11/3	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 1
-#Quốc lộ 13|Đại lộ Bình Dương	11.10284,106.62405 11.35942,106.63060		60	motorbikes	2025-11-20		tphcm-11/4	TP.HCM: cầu Vĩnh Bình - cầu Tham Rớt (Bàu Bàng cũ), nửa 2
-# tphcm-12: khớp bản đồ 0.9 trên 2.4 km. Chỗ so được chỉ là đoạn ngắn ngay trước các cầu. Bảng còn thiếu hai đoạn thắt hẹp ở cầu Rạch Lá và cầu Hà Thanh 2 (60 cho mọi xe): thêm hai dòng đó rồi mới bật số cho ô tô.
-#Rừng Sác	10.58645,106.82515 10.57831,106.82551	60	60	all	2021-04-12		tphcm-12/1	TP.HCM: đoạn thắt hẹp ở Cầu An Nghĩa
-#Rừng Sác	10.56969,106.82653 10.56425,106.82699	60	60	all	2021-04-12		tphcm-12/2	TP.HCM: đoạn thắt hẹp ở Cầu Rạch Đôn 2
-#Rừng Sác	10.54603,106.83245 10.54056,106.83208	60	60	all	2021-04-12		tphcm-12/3	TP.HCM: đoạn thắt hẹp ở Cầu Lôi Giang 2
-#Rừng Sác	10.50076,106.86683 10.49529,106.86932	60	60	all	2021-04-12		tphcm-12/4	TP.HCM: đoạn thắt hẹp ở Cầu Dần Xây
-#Rừng Sác	10.62555,106.80023	80		cars	2017		tphcm-12/5	TP.HCM: cả tuyến, trừ các đoạn thắt hẹp ở cầu
-#Rừng Sác	10.62555,106.80023		60	motorbikes	2017		tphcm-12/6	TP.HCM: cả tuyến, trừ các đoạn thắt hẹp ở cầu
+#Phạm Ngọc Thạch	11.00500,106.66651	60	60	all	2023-12-14			tphcm-9/1	TP.HCM: cả tuyến
+# tphcm-1/1: khớp bản đồ 0.8 trên 6.0 km.
+#Cầu Phú Mỹ	10.73899,106.73290	60		cars	2017			tphcm-1/1	TP.HCM: chân cầu phía quận 7 - chân cầu phía quận 2
+# tphcm-4/1 đến 2: khớp bản đồ 41.2 trên 57.7 km.
+#Quốc lộ 22|Lê Quang Đạo	10.84299,106.61542 10.91811,106.56318	80		cars	2026-03-20			tphcm-4/1	TP.HCM: QL1 (An Sương) - cầu An Hạ
+#Quốc lộ 22|Phan Văn Khải	10.91811,106.56318 11.01515,106.40917	80		cars	2026-03-20			tphcm-4/2	TP.HCM: cầu An Hạ - ranh giới Tây Ninh
+# danang-1/1: khớp bản đồ 0.0 trên 17.8 km.
+#Võ Chí Công|Đường tỉnh 619	15.59313,108.53159 15.53622,108.58586	60	60	all	2026-06-17			danang-1/1	Đà Nẵng: Km43+000 (giao QL40B) - Km51+600
+# quangninh-1/1: khớp bản đồ 28.4 trên 50.4 km.
+#Đường ven biển Hạ Long - Cẩm Phả|Trần Quốc Nghiễn	20.95064,107.17509	80	80	all	2026-03			quangninh-1/1	Quảng Ninh: cả tuyến 18,7 km, trừ vài nút giao, chỗ cua và hầm
+# tphcm-12/1 đến 5: bật số cho ô tô khi có đủ các đoạn thắt hẹp, còn thiếu cầu Rạch Lá và cầu Hà Thanh 2 (60 cho mọi xe).
+#Rừng Sác	10.58645,106.82515 10.57831,106.82551	60	60	all	2021-04-12			tphcm-12/1	TP.HCM: đoạn thắt hẹp ở Cầu An Nghĩa
+#Rừng Sác	10.56969,106.82653 10.56425,106.82699	60	60	all	2021-04-12			tphcm-12/2	TP.HCM: đoạn thắt hẹp ở Cầu Rạch Đôn 2
+#Rừng Sác	10.54603,106.83245 10.54056,106.83208	60	60	all	2021-04-12			tphcm-12/3	TP.HCM: đoạn thắt hẹp ở Cầu Lôi Giang 2
+#Rừng Sác	10.50076,106.86683 10.49529,106.86932	60	60	all	2021-04-12			tphcm-12/4	TP.HCM: đoạn thắt hẹp ở Cầu Dần Xây
+#Rừng Sác	10.62555,106.80023	80		cars	2017			tphcm-12/5	TP.HCM: cả tuyến, trừ các đoạn thắt hẹp ở cầu

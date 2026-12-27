@@ -7,7 +7,8 @@ liệu và công cụ tạo ra dữ liệu đó:
   hiểm, camera. Giao lộ rộng có vài điểm đèn, nên đi bên nào của đường cũng gặp.
 - **Giới hạn tốc độ** của khoảng 45.900 đoạn đường, gần như đều lấy số ghi trên OpenStreetMap: gần hết các đường cao tốc, khoảng
   một phần ba quốc lộ và đường chính, rất ít đường nhỏ. Đường nào ô tô và xe máy có số khác nhau thì ghi riêng từng loại xe. Vài
-  đường OpenStreetMap chưa có số thì lấy số cơ quan chức năng đã công bố, xem `Tools/limits/README.md`.
+  đường OpenStreetMap chưa có số, hoặc chưa kịp sửa theo quyết định hạ tốc độ mới, thì lấy số cơ quan chức năng đã công bố, xem
+  `Tools/limits/README.md`.
 - **Biển cấm rẽ trái, rẽ phải, đi thẳng, quay đầu** và biển chỉ cho đi một hướng, khoảng 3.400 biển. Biển nào cũng ghi rõ cấm
   xe gì, cấm giờ nào. Hơn một nửa không cấm xe máy.
 - **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
@@ -68,6 +69,6 @@ dùng thì ghi nguồn, ai sửa rồi phát hành thì để cùng giấy phép
 Road alert points, posted speed limits and the signs that forbid a turn, for Vietnam, kept as fresh as OpenStreetMap: a weekly
 start from Geofabrik's extract, then the hourly changes of OpenStreetMap. The enforcement cameras that the police and the
 provinces of Vietnam publish are in it as well, located on OpenStreetMap, and so are speed limits that the road authorities have
-published, on roads where the map has none. The two addresses above never change: the whole file, and only what is new. The
-formats are described at the top of `Tools/build_vn_pack.py` and `Tools/pack_changes.py`. For information only: the signs on the
-road always count. Data © OpenStreetMap contributors, Open Database License 1.0.
+published, on roads where the map has none or where an order has lowered it since. The two addresses above never change: the
+whole file, and only what is new. The formats are described at the top of `Tools/build_vn_pack.py` and `Tools/pack_changes.py`.
+For information only: the signs on the road always count. Data © OpenStreetMap contributors, Open Database License 1.0.

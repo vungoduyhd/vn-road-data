@@ -6,7 +6,8 @@ a turn, for the whole of Vietnam. Everything is extracted from OpenStreetMap at
 build time, so the phone matches a route against this file offline. There are
 two exceptions, and each is a table in this project: the cameras that the police
 publish, see "The cameras of the police", and speed limits that the authorities
-publish, for roads where the map has none, see "The limits of the authorities".
+publish, for roads where the map has none or an older one, see "The limits of the
+authorities".
 There are two sources for the rest:
 
   * A file (--osm-file): the country extract of Geofabrik, filtered with
@@ -163,17 +164,20 @@ OpenStreetMap has the number of the sign for about a third of the big roads. For
 some of the others a road authority has published it. Those numbers are in the
 table limits/vn_official.tsv, a UTF-8 text with tabs between the columns:
 
-    road  at  cars  motorbikes  lanes  since  until  source  stretch
+    road  at  cars  motorbikes  lanes  since  until  wins  source  stretch
 
 road is the name of the road, several spellings with "|" between them, at one
 place (the whole road) or two (the road between them) as lat,lon, cars and
 motorbikes the numbers in km/h (empty for none), lanes all, cars or motorbikes,
-since and until the time in which it counts (until is mostly empty), source the
-place in the list ("tphcm-1/4", the lists are in limits/sources.tsv), stretch the
-words of the list. published_limits.py finds the road and limits/README.md tells
-how a row gets in. The most important rules:
+since and until the time in which it counts (until is mostly empty), wins "yes" for
+an order newer than the sign in the map, source the place in the list ("tphcm-1/4",
+the lists are in limits/sources.tsv), stretch the words of the list.
+published_limits.py finds the road and limits/README.md tells how a row gets in. The
+most important rules:
   * The map comes first: a number of the table counts only for a vehicle that has
     none there. The summary counts how often the two agree and lists where not.
+  * With "yes" in wins the number replaces a higher one of the map, never a lower
+    one, and not where the map says that somebody has looked at the sign since then.
   * A W line that got its number this way looks like all the others. A road is cut
     where a row begins or ends, so it can become several lines.
   * A row that finds no road is left out and named in the log. When fewer than half
@@ -2421,7 +2425,8 @@ def published_roads(elements):
             roads.append((published_limits.Road(
                 el["id"], points, oneway, limits_of(tags),
                 closed_to_motorbikes(tags),
-                published_limits.is_frontage(tags.get("name", ""))),
+                published_limits.is_frontage(tags.get("name", "")),
+                published_limits.checked_of(tags)),
                 published_limits.keys_of(tags)))
     return roads
 
@@ -3286,8 +3291,12 @@ def run(args):
         problems = content_problems(do_points, do_ways, points, ways,
                                     way_report)
     if published is not None and published.rows:
-        for line in published.left_out:
-            log("PUBLISHED LIMIT LEFT OUT: " + to_ascii(line))
+        for key, word in (("left_out", "LEFT OUT"),
+                          ("refused_to_raise", "MUST NOT RAISE THE MAP"),
+                          ("held_by_a_newer_check", "OLDER THAN THE MAP"),
+                          ("doubtful", "DOUBTFUL")):
+            for line in published.report[key]:
+                log("PUBLISHED LIMIT %s: %s" % (word, to_ascii(line)))
         summary["published_limits"] = dict(
             published.report, table=os.path.abspath(args.limits),
             lines=way_collector.published_lines)

@@ -639,7 +639,7 @@ class RoadsTests(HourlyTestCase):
         self.put_hour(4, change(new), newest=True)
         row = builder.published_limits.Row("\t".join((
             "Qu\u1ed1c l\u1ed9 22", "10.6500,106.0050", "", "50", "all",
-            "2024", "", "tphcm-1/1", "x")), "2026-12-28")
+            "2024", "", "", "tphcm-1/1", "x")), "2026-12-28")
         with mock.patch.object(builder.published_limits, "read_table",
                                return_value=[row]):
             code, text = self.go(now=self.now + HOUR)

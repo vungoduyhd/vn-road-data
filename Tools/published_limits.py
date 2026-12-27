@@ -10,6 +10,10 @@ and tells which part of which way gets which number.
   * The map comes first. A number of the table counts only for a vehicle that has
     none on that way. Where both have one, the map stays, and the report says how
     many kilometres agree and where they do not. That tells how good a list is.
+  * A row that "wins" is one for an order newer than the sign in the map. Its number
+    takes the place of a higher one of the map, for its own vehicle and on its own
+    stretch. It never raises a number: too low costs a rider time, too high a fine.
+    A sign that a mapper has looked at after the order holds (CHECK_TAGS).
   * A row with both ends counts for the road of that name between them, and not one
     metre further: a way that runs on is cut there. A row with one place counts for
     the road of that name that is connected with it. So it never gets onto a road of
@@ -32,13 +36,14 @@ import re
 import time
 import unicodedata
 
-COLUMNS = ("road", "at", "cars", "motorbikes", "lanes", "since", "until", "source", "stretch")
+COLUMNS = ("road", "at", "cars", "motorbikes", "lanes", "since", "until", "wins", "source", "stretch")
 # A published list is about roads of this size. Below them are too many streets of one name.
 CLASSES = ("trunk", "primary", "secondary", "tertiary")
 LANES = ("all", "cars", "motorbikes")
 VEHICLES = ("cars", "motorbikes")
 NUMBERS = {"cars": (20, 120), "motorbikes": (20, 90)}
 NAME_TAGS = ("name", "name:vi", "alt_name", "official_name", "bridge:name", "tunnel:name")
+CHECK_TAGS = ("check_date:maxspeed", "survey:date")      # when a mapper has looked at the number on the road
 
 MAX_ROW_M = 60000.0              # a longer road is more likely a mistake than a row
 END_REACH_M = 300.0              # an end may lie so far from the road: junctions are wide
@@ -62,6 +67,7 @@ TWO_WAY_KMH = 80                 # the app lowers such a number for motorbikes o
                                  # one of their own
 MIN_ROWS = 4                     # so many rows are enough to see that the roads are missing in the input
 MIN_FOUND = 0.5
+MIN_AGREE = 0.75                 # of the kilometres where both have a number, or the log warns of the row
 
 M = math.radians(1e-5) * 6371008.8       # metres in 1e-5 degrees of latitude
 
@@ -69,6 +75,7 @@ _POSITION = re.compile(r"^([0-9]{1,2}\.[0-9]{4,7}),([0-9]{2,3}\.[0-9]{4,7})$")
 _WHOLE = re.compile(r"^[1-9][0-9]*$")
 _SOURCE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*/[0-9]+$")
 _DATES = {4: "%Y", 7: "%Y-%m", 10: "%Y-%m-%d"}
+_DAY = re.compile(r"^[0-9]{4}(-[0-9]{2}){0,2}$")
 
 
 class TableError(Exception):
@@ -123,6 +130,11 @@ def keys_of(tags):
     return keys
 
 
+def checked_of(tags):
+    """The last day on which a mapper has looked at the number, "" when the map does not say so."""
+    return max((tags[tag] for tag in CHECK_TAGS if _DAY.match(tags.get(tag, ""))), default="")
+
+
 def is_frontage(name):
     return bool(_FRONTAGE.search(plain(name)))
 
@@ -142,7 +154,7 @@ class Row(object):
             raise ValueError("spaces at the edge of a field")
         if "\u2014" in line or any(ord(char) < 32 for char in line.replace("\t", "")):
             raise ValueError("a character that does not belong there")
-        road, at, cars, motorbikes, self.lanes, self.since, self.until, self.source, self.stretch = fields
+        road, at, cars, motorbikes, self.lanes, self.since, self.until, wins, self.source, self.stretch = fields
         self.names = [name.strip() for name in road.split("|")]
         self.keys = set(key_of(name) for name in self.names)
         if "" in self.keys:
@@ -166,6 +178,9 @@ class Row(object):
                 self.number[vehicle] = int(text)
         if not self.number:
             raise ValueError("no number")
+        if wins not in ("", "yes"):
+            raise ValueError("wins %s, it is yes or empty" % wins)
+        self.wins = bool(wins)
         if not _SOURCE.match(self.source):
             raise ValueError("source %s does not look like tphcm-1/23" % (self.source or "is empty"))
         for date, may_come in ((self.since, False), (self.until, True)):
@@ -257,15 +272,16 @@ def direction(a, b):
 class Road(object):
     """One way of the map, its points in the direction of travel."""
 
-    __slots__ = ("way_id", "points", "oneway", "limits", "closed", "is_frontage", "at")
+    __slots__ = ("way_id", "points", "oneway", "limits", "closed", "is_frontage", "checked", "at")
 
-    def __init__(self, way_id, points, oneway, limits, closed, frontage=False):
+    def __init__(self, way_id, points, oneway, limits, closed, frontage=False, checked=""):
         self.way_id = way_id
         self.points = points
         self.oneway = oneway
         self.limits = limits     # for cars, for motorbikes where they have another one, True when not for motorbikes
         self.closed = closed     # motorbikes may not ride there
         self.is_frontage = frontage
+        self.checked = checked   # the day on which a mapper has looked at the number, "" for unknown
         self.at = [0.0]
         for a, b in zip(points, points[1:]):
             self.at.append(self.at[-1] + metres(a, b))
@@ -273,6 +289,11 @@ class Road(object):
     @property
     def length(self):
         return self.at[-1]
+
+    def is_checked_after(self, day):
+        """True when the number of the map is newer than that day. The same month is not newer than a month."""
+        size = min(len(self.checked), len(day))
+        return self.checked[:size] > day[:size]
 
     def pieces(self, step):
         """(metre, index of the piece, share on it) for the start, the end, every point and all step metres."""
@@ -621,9 +642,11 @@ def roads_of(row, index):
 # --------------------------------------------------------------------------
 
 def merged(road, cars, motorbikes):
-    """(cars, motorbikes, not for motorbikes) as a W line has them, with published numbers where the map has none."""
-    speed = road.number_of_the_map("cars") or cars
-    moto = road.number_of_the_map("motorbikes") or motorbikes
+    """(cars, motorbikes, not for motorbikes) as a W line has them, with these published numbers (0 for none)."""
+    speed = cars or road.number_of_the_map("cars")
+    moto = motorbikes or road.number_of_the_map("motorbikes")
+    if not motorbikes and not road.limits[1] and speed:
+        moto = min(moto, speed)  # one number of the map for all vehicles, and the order has lowered it for cars
     if moto >= TWO_WAY_KMH and not road.oneway and moto != speed:
         moto = 0                 # see limits_of() in build_vn_pack.py: such a number is one for all vehicles
     if not moto:
@@ -671,25 +694,25 @@ class Published(object):
                 continue
             self.found += 1
             by_row[row.source] = {"road": row.names[0], "stretch": row.stretch, "km": round(length / 1000.0, 2),
-                                  "new_km_cars": 0.0, "new_km_motorbikes": 0.0, "agree_km": 0.0, "differ_km": 0.0}
+                                  "new_km_cars": 0.0, "new_km_motorbikes": 0.0, "lower_km_cars": 0.0,
+                                  "lower_km_motorbikes": 0.0, "agree_km": 0.0, "differ_km": 0.0}
             for road, start, end, vehicles in found:
                 parts.setdefault(road.way_id, (road, []))[1].append((start, end, row, length, vehicles))
         self.compared = {"by_list": {}, "by_year": {}}
-        self.differ = {}
+        self.differ, self.raises, self.held = {}, {}, {}
         for way_id in sorted(parts):
             self._cut_up(way_id, parts[way_id][0], parts[way_id][1], by_row)
         self.report.update({
             "rows_asked": asked, "rows_with_a_road": self.found, "left_out": self.left_out,
-            "compared_with_the_map": self.compared,
-            "differ_from_the_map": [
-                "%s: %.5f, %.5f, %.2f km" % (what, at[0] * 1e-5, at[1] * 1e-5, size / 1000.0)
-                for what, (size, at) in sorted(self.differ.items(), key=lambda item: (-item[1][0], item[0]))],
+            "compared_with_the_map": self.compared, "differ_from_the_map": self._told(self.differ),
+            "refused_to_raise": self._told(self.raises), "held_by_a_newer_check": self._told(self.held),
+            "doubtful": self._doubtful(by_row),
             "ways_with_a_new_number": len(self.pieces), "by_row": by_row})
         for counts in list(self.compared["by_list"].values()) + list(self.compared["by_year"].values()):
             for vehicle in counts:
                 counts[vehicle] = [round(value / 1000.0, 2) for value in counts[vehicle]]
         for row in by_row.values():
-            for key in ("new_km_cars", "new_km_motorbikes", "agree_km", "differ_km"):
+            for key in [key for key in row if key.endswith("_km") or "_km_" in key]:
                 row[key] = round(row[key], 2)
 
     def _cut_up(self, way_id, road, parts, by_row):
@@ -707,15 +730,14 @@ class Published(object):
                 rows = sorted(((row.since, -length, row.source, row) for a, b, row, length, vehicles in parts
                                if a <= middle <= b and vehicle in vehicles), key=lambda item: item[:3])
                 mine = road.number_of_the_map(vehicle)
+                piece = end - start, cut(road.points, start, end)
                 for _, _, _, row in rows:
                     if mine:
-                        self._compare(row, vehicle, mine, end - start, cut(road.points, start, end))
+                        self._compare(row, vehicle, mine, piece)
                         by_row[row.source]["agree_km" if mine == row.number[vehicle] else "differ_km"] += (
-                            end - start) / 1000.0
-                if rows and not mine and not (vehicle == "motorbikes" and road.closed):
-                    row = rows[-1][3]
-                    numbers[vehicle] = row.number[vehicle]
-                    by_row[row.source]["new_km_" + vehicle] += (end - start) / 1000.0
+                            piece[0] / 1000.0)
+                if rows and not (vehicle == "motorbikes" and road.closed):
+                    numbers[vehicle] = self._chosen(rows[-1][3], vehicle, mine, road, piece, by_row)
             limits = road.limits
             if any(numbers.values()):
                 limits = merged(road, numbers["cars"], numbers["motorbikes"])
@@ -727,15 +749,53 @@ class Published(object):
         if is_new:
             self.pieces[way_id] = pieces
 
-    def _compare(self, row, vehicle, mine, size, points):
+    def _chosen(self, row, vehicle, mine, road, piece, by_row):
+        """The number of the row, or 0 where the map keeps its own."""
+        number = row.number[vehicle]
+        if mine:
+            if not row.wins or number == mine:
+                return 0
+            if number > mine:
+                self._tell(self.raises, row, vehicle, mine, piece)
+                return 0
+            if road.is_checked_after(row.since):
+                self._tell(self.held, row, vehicle, mine, piece)
+                return 0
+        by_row[row.source][("lower_km_" if mine else "new_km_") + vehicle] += piece[0] / 1000.0
+        return number
+
+    def _compare(self, row, vehicle, mine, piece):
         agrees = mine == row.number[vehicle]
         for group, key in (("by_list", row.source.split("/")[0]), ("by_year", row.since[:4])):
             counts = self.compared[group].setdefault(key, {})
-            counts.setdefault(vehicle, [0.0, 0.0])[0 if agrees else 1] += size
-        if not agrees and points:
+            counts.setdefault(vehicle, [0.0, 0.0])[0 if agrees else 1] += piece[0]
+        if not agrees:
+            self._tell(self.differ, row, vehicle, mine, piece)
+
+    @staticmethod
+    def _tell(where, row, vehicle, mine, piece):
+        """Adds a piece of a road to a list of the report, with the place where one can look at it."""
+        size, points = piece
+        if points:
             what = "%s, %s, %s: published %d, map %d" % (row.source, row.names[0], vehicle, row.number[vehicle], mine)
-            known = self.differ.get(what, (0.0, points[len(points) // 2]))
-            self.differ[what] = known[0] + size, known[1]
+            known = where.get(what, (0.0, points[len(points) // 2]))
+            where[what] = known[0] + size, known[1]
+
+    @staticmethod
+    def _told(where):
+        return ["%s: %.5f, %.5f, %.2f km" % (what, at[0] * 1e-5, at[1] * 1e-5, size / 1000.0)
+                for what, (size, at) in sorted(where.items(), key=lambda item: (-item[1][0], item[0]))]
+
+    def _doubtful(self, by_row):
+        """The rows that the map contradicts and that do not win: one of the two is wrong or old."""
+        lines = []
+        for row in self.rows:
+            counts = by_row.get(row.source)
+            if counts and not row.wins:
+                both = counts["agree_km"] + counts["differ_km"]
+                if counts["agree_km"] < MIN_AGREE * both:
+                    lines.append("%s: %.1f of %.1f km agree with the map" % (row.title, counts["agree_km"], both))
+        return lines
 
     def problem(self):
         """A pack without the published numbers looks sound. So say when most of the rows have lost their road."""

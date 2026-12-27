@@ -28,11 +28,11 @@ def near(metres):
     return 5 * round(metres / 5.0)
 
 
-def row(ends, cars="", motorbikes="", lanes="all", road=ROAD, since="2024-05-01", until="", source="tphcm-1/1",
-        stretch="x"):
+def row(ends, cars="", motorbikes="", lanes="all", road=ROAD, since="2024-05-01", until="", wins="",
+        source="tphcm-1/1", stretch="x"):
     """A line of the table. The ends are (north, east) in metres."""
     places = " ".join("%.5f,%.5f" % at(*end) for end in ends)
-    return "\t".join((road, places, str(cars), str(motorbikes), lanes, since, until, source, stretch))
+    return "\t".join((road, places, str(cars), str(motorbikes), lanes, since, until, wins, source, stretch))
 
 
 class LimitsTestCase(PackTestCase):
@@ -372,6 +372,83 @@ class MapComesFirstTests(LimitsTestCase):
         self.assertEqual(self.roads()[0][:4], (90, 0, 0, builder.CLOSED_TO_MOTORBIKES))
 
 
+class NewerThanTheMapTests(LimitsTestCase):
+    """Rows with "yes" in the column wins."""
+
+    def test_a_row_that_wins_lowers_the_map_on_its_stretch(self):
+        self.way([(0, 0), (3000, 0)], maxspeed="80")
+        stretch = [(1000, 0), (2000, 0)]
+        self.lay(row(stretch, "", 60))
+        self.assertEqual(self.spans(), {(80, 0): [(0, 3000)]})
+        report = self.lay(row(stretch, "", 60, wins="yes"))
+        self.assertEqual(self.spans(), {(80, 0): [(0, 1000), (2000, 3000)], (80, 60): [(1000, 2000)]})
+        self.assertEqual([road[3] for road in self.roads()], [0, 0, 0])
+        counts = report["by_row"]["tphcm-1/1"]
+        self.assertEqual([counts[key] for key in ("lower_km_motorbikes", "new_km_motorbikes", "lower_km_cars")],
+                         [1.0, 0, 0])
+        self.assertEqual(report["refused_to_raise"] + report["held_by_a_newer_check"], [])
+
+    def test_it_never_raises_the_map(self):
+        self.way([(0, 0), (1000, 0)], maxspeed="50")
+        self.way([(1000, 0), (2000, 0)], maxspeed="80")
+        self.way([(2000, 0), (3000, 0)], maxspeed="60")
+        report = self.lay(row([(0, 0), (3000, 0)], 60, 60, wins="yes"))
+        self.assertEqual(self.spans(), {(50, 0): [(0, 1000)], (60, 0): [(1000, 2000), (2000, 3000)]})
+        self.assertEqual([line.split(": ")[1] for line in report["refused_to_raise"]], ["published 60, map 50"] * 2)
+        self.assertIn("PUBLISHED LIMIT MUST NOT RAISE THE MAP: tphcm-1/1", self.text)
+
+    def test_it_is_for_its_own_vehicle_alone(self):
+        for tags, numbers, expected in (
+                ({"maxspeed": "90"}, ("", 60), (90, 60)),
+                ({"maxspeed": "90", "maxspeed__motorcycle": "50"}, (70, ""), (70, 50)),
+                ({"maxspeed__motorcar": "90"}, (70, ""), (70, 0)),
+                # One number for all: the order has lowered it for cars, so it is not higher for motorbikes.
+                ({"maxspeed": "90"}, (70, ""), (70, 0))):
+            self.osm.ways = self.osm.ways[:1]
+            self.way([(0, 0), (1000, 0)], oneway="yes", **tags)
+            self.lay(row([(500, 0)], *numbers, wins="yes"))
+            self.assertEqual([road[:2] for road in self.roads()], [expected], (tags, numbers))
+            is_for_cars = "maxspeed__motorcar" in tags
+            self.assertEqual(self.roads()[0][3], builder.CLOSED_TO_MOTORBIKES if is_for_cars else 0)
+
+    def test_it_gives_motorbikes_nothing_where_they_may_not_ride(self):
+        self.way([(0, 0), (1000, 0)], oneway="yes", maxspeed="80", motorcycle="no")
+        self.lay(row([(500, 0)], "", 60, wins="yes"))
+        self.assertEqual([road[:4] for road in self.roads()], [(80, 0, 1, builder.CLOSED_TO_MOTORBIKES)])
+
+    def test_a_sign_that_a_mapper_has_looked_at_since_then_holds(self):
+        for tag, day, since, expected in (
+                ("check_date__maxspeed", "2025-12-01", "2025-11-20", 80), ("survey__date", "2026", "2025-11-20", 80),
+                ("check_date__maxspeed", "2025-11-20", "2025-11-20", 60),
+                ("survey__date", "2025-10-01", "2025-11-20", 60),
+                # The same month is not later, and what is no date says nothing. Neither does a look at the surface.
+                ("check_date__maxspeed", "2025-11", "2025-11-20", 60), ("survey__date", "yesterday", "2025-11-20", 60),
+                ("check_date__surface", "2026-06-17", "2025-11-20", 60)):
+            self.osm.ways = self.osm.ways[:1]
+            self.way([(0, 0), (1000, 0)], maxspeed="80", **{tag: day})
+            report = self.lay(row([(500, 0)], 60, 60, since=since, wins="yes"))
+            self.assertEqual([road[0] for road in self.roads()], [expected], (tag, day))
+            self.assertEqual(len(report["held_by_a_newer_check"]), 2 if expected == 80 else 0)
+            self.assertEqual("PUBLISHED LIMIT OLDER THAN THE MAP" in self.text, expected == 80)
+
+    def test_the_newest_row_decides_whether_the_map_gives_way(self):
+        self.way([(0, 0), (1000, 0)], maxspeed="80")
+        wins = row([(500, 0)], 60, 60, since="2024-05-01", wins="yes", source="tphcm-1/1")
+        for since, expected in (("2025-01-01", 80), ("2023-01-01", 60)):
+            self.lay(wins, row([(500, 0)], 70, 70, since=since, source="tphcm-2/1"))
+            self.assertEqual([road[0] for road in self.roads()], [expected])
+
+    def test_the_log_warns_of_a_row_that_the_map_contradicts(self):
+        self.way([(0, 0), (2600, 0)], maxspeed="80")
+        self.way([(2600, 0), (10000, 0)], maxspeed="60")
+        ends = [(0, 0), (10000, 0)]
+        report = self.lay(row(ends, 60, 60))
+        self.assertEqual(report["doubtful"], ["tphcm-1/1, %s (x): 14.8 of 20.0 km agree with the map" % ROAD])
+        self.assertIn("PUBLISHED LIMIT DOUBTFUL: tphcm-1/1", self.text)
+        self.assertEqual(self.lay(row(ends, 60, 60, wins="yes"))["doubtful"], [])
+        self.assertEqual(self.lay(row([(200, 0), (10000, 0)], 60, 60))["doubtful"], [])
+
+
 class RowsAgainstEachOtherTests(LimitsTestCase):
 
     def test_the_newer_row_counts(self):
@@ -459,7 +536,8 @@ class TableTests(LimitsTestCase):
 
     def test_a_wrong_line_stops_the_build_and_is_named(self):
         good = row([(500, 0)], 60, 60)
-        for bad, what in ((good + "\tx", "10 fields, 9 are needed"),
+        for bad, what in ((good + "\tx", "11 fields, 10 are needed"),
+                          (row([(500, 0)], 60, wins="no"), "wins no, it is yes or empty"),
                           (good.replace(ROAD, " " + ROAD), "spaces at the edge"),
                           (good.replace("\tx", "\t\u2014"), "a character that does not belong"),
                           (good.replace(ROAD, "|"), "a road without a name"),
