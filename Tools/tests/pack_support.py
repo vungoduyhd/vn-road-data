@@ -231,10 +231,13 @@ class PackTestCase(unittest.TestCase):
         """Run the script. Returns (exit code, printed text).
 
         The small maps of the tests are complete without the cameras of the
-        police: the table of the project stays out unless a test names one.
+        police and the published limits: the tables of the project stay out
+        unless a test names one.
         """
         if "--cameras" not in arguments:
             arguments += ("--no-cameras",)
+        if "--limits" not in arguments:
+            arguments += ("--no-limits",)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = builder.main(list(arguments))

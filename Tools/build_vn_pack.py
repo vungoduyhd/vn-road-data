@@ -3,10 +3,11 @@
 
 The pack holds road alert points, posted speed limits and the signs that forbid
 a turn, for the whole of Vietnam. Everything is extracted from OpenStreetMap at
-build time, so the phone matches a route against this file offline. The one
-exception are the cameras that the police publish: they come from a table in
-this project, see "The cameras of the police". There are two sources for the
-rest:
+build time, so the phone matches a route against this file offline. There are
+two exceptions, and each is a table in this project: the cameras that the police
+publish, see "The cameras of the police", and speed limits that the authorities
+publish, for roads where the map has none, see "The limits of the authorities".
+There are two sources for the rest:
 
   * A file (--osm-file): the country extract of Geofabrik, filtered with
     osmium. The job that runs every hour works this way (hourly.py next to
@@ -21,12 +22,13 @@ Usage
 -----
     python build_vn_pack.py --out PATH [--date YYYY-MM-DD]
                             [--only points|ways|all] [--compare-with OLDPACK]
-                            [--cameras TABLE | --no-cameras]
+                            [--cameras TABLE | --no-cameras] [--no-limits]
                             [--cache DIR] [--offline] [--allow-partial]
     python build_vn_pack.py --osm-file PATH --osm-timestamp TIME
                             --out PATH [--date YYYY-MM-DD]
                             [--only points|ways|all] [--compare-with OLDPACK]
                             [--cameras TABLE | --no-cameras]
+                            [--limits TABLE | --no-limits]
     python build_vn_pack.py --print-osmium-filters
 
     --out PATH       Pack file to write.
@@ -44,7 +46,13 @@ Usage
     --cameras TABLE  The table of the cameras of the police. Default:
                      cameras/vn_official.tsv next to this file. The build
                      stops when it is missing or when a line of it is wrong.
-    --no-cameras     Leave these cameras out: a pack from OpenStreetMap alone.
+    --no-cameras     Leave these cameras out.
+    --limits TABLE   The table of the limits of the authorities. Default:
+                     limits/vn_official.tsv next to this file. The build stops
+                     when it is missing or when a line of it is wrong. It needs
+                     --osm-file: the query servers are asked only for roads
+                     that have a limit.
+    --no-limits      Leave these limits out.
     --osm-file PATH  Read this OSM XML file (.osm or .osm.gz) and ask no
                      server. See "Building from a country extract".
     --osm-timestamp TIME
@@ -149,6 +157,28 @@ cameras/README.md tells how the places were found.
     side: the app counts a camera of a junction only within 40 m of the
     ridden line.
 
+The limits of the authorities
+-----------------------------
+OpenStreetMap has the number of the sign for about a third of the big roads. For
+some of the others a road authority has published it. Those numbers are in the
+table limits/vn_official.tsv, a UTF-8 text with tabs between the columns:
+
+    road  at  cars  motorbikes  lanes  since  until  source  stretch
+
+road is the name of the road, several spellings with "|" between them, at one
+place (the whole road) or two (the road between them) as lat,lon, cars and
+motorbikes the numbers in km/h (empty for none), lanes all, cars or motorbikes,
+since and until the time in which it counts (until is mostly empty), source the
+place in the list ("tphcm-1/4", the lists are in limits/sources.tsv), stretch the
+words of the list. published_limits.py finds the road and limits/README.md tells
+how a row gets in. The most important rules:
+  * The map comes first: a number of the table counts only for a vehicle that has
+    none there. The summary counts how often the two agree and lists where not.
+  * A W line that got its number this way looks like all the others. A road is cut
+    where a row begins or ends, so it can become several lines.
+  * A row that finds no road is left out and named in the log. When fewer than half
+    of them find one, something is wrong with the input, and nothing is written.
+
 Data licence (read this before shipping the pack)
 -------------------------------------------------
 The data is (c) OpenStreetMap contributors and is published under the Open
@@ -159,7 +189,8 @@ screen). The credit is owed even when the data only drives alerts and no map
 is drawn. The pack is a derived database: when it is made public it has to be
 offered under ODbL as well. The table of the police cameras belongs to it: the
 lists only name streets and kilometers, the positions were worked out with the
-streets of OpenStreetMap. Keep points from any other source in a separate file
+streets of OpenStreetMap. The same goes for the table of the limits. Keep points
+from any other source in a separate file
 that does not reference OpenStreetMap objects.
 
 Overpass etiquette (this script follows it; keep it that way)
@@ -233,7 +264,8 @@ or the map has a limit for cars alone. An
 older reader sees no more than an odd number of lanes. The polyline is a Google
 encoded polyline with precision 5 and is written raw as the last field. P lines
 are sorted by kind, lat5, lon5; W lines by minLat5, minLon5. When cameras of the
-police are in the pack, the attribution line names them, too.
+police or limits of the authorities are in the pack, the attribution line names
+them, too.
 
 A T line is a sign that forbids a turn, or allows only one. It is no P line,
 because an older reader counts the P lines that it understands and refuses the
@@ -275,6 +307,7 @@ import urllib.request
 import zlib
 from xml.etree import ElementTree
 
+import published_limits
 import turn_signs
 
 # --------------------------------------------------------------------------
@@ -404,6 +437,9 @@ ALERT_NODE_RULES = (
 NODE_RULES = JUNCTION_NODE_RULES + ALERT_NODE_RULES
 ENFORCEMENT_RULE = (("type", "enforcement"),)
 RESTRICTION_RULE = (("type", "restriction"),)
+# The big roads, also those without a limit: the ones that the authorities
+# publish a number for (limits/vn_official.tsv).
+PUBLISHED_ROAD_RULE = (("highway", published_limits.CLASSES),)
 
 
 def speed_way_rules(classes=HIGHWAY_CLASSES):
@@ -466,6 +502,12 @@ CAMERA_CREDIT = (". V\u1ecb tr\u00ed camera ph\u1ea1t ngu\u1ed9i: theo danh "
                  "s\u00e1ch c\u00f4ng an v\u00e0 \u0111\u1ecba "
                  "ph\u01b0\u01a1ng c\u00f4ng b\u1ed1, d\u00f2 tr\u00ean "
                  "b\u1ea3n \u0111\u1ed3 OpenStreetMap.")
+# The same for limits that the authorities publish. In English: speed limits on
+# some roads: the numbers that the authorities have published.
+LIMIT_CREDIT = (" Gi\u1edbi h\u1ea1n t\u1ed1c \u0111\u1ed9 tr\u00ean "
+                "m\u1ed9t s\u1ed1 \u0111\u01b0\u1eddng: theo s\u1ed1 li"
+                "\u1ec7u c\u01a1 quan ch\u1ee9c n\u0103ng \u0111\u00e3 "
+                "c\u00f4ng b\u1ed1.")
 
 TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -630,7 +672,8 @@ def osmium_filters():
     """Every expression that osmium needs to select what the pack needs."""
     return ([osmium_filter("n", rule) for rule in NODE_RULES]
             + [osmium_filter("w", rule) for rule in speed_way_rules()]
-            + [osmium_filter("r", ENFORCEMENT_RULE),
+            + [osmium_filter("w", PUBLISHED_ROAD_RULE),
+               osmium_filter("r", ENFORCEMENT_RULE),
                osmium_filter("r", RESTRICTION_RULE)])
 
 
@@ -1764,13 +1807,23 @@ class OsmFile(object):
                                      "lat": where[0], "lon": where[1]})
         return self._answer(elements)
 
-    def way_answer(self):
-        """What the way queries would answer, in one.
+    def way_answer(self, also=()):
+        """What the way queries would answer, in one, and the roads without a
+        limit whose ids are in also.
 
         The elements are made one at a time: as a list they would need many
         times the memory of the file.
         """
-        return self._answer(self._way_elements(self.ways))
+        return self._answer(self._way_elements(
+            self.ways + [way for way in self.other_ways if way[0] in also]))
+
+    def big_roads(self, is_wanted):
+        """The big roads whose tags are wanted, also without a limit, as way
+        elements: the ones that a published limit can be for."""
+        return self._way_elements(
+            way for way in self.ways + self.other_ways
+            if rule_matches(PUBLISHED_ROAD_RULE, way[1])
+            and is_wanted(way[1]))
 
     def turn_answer(self):
         """What the query of turns_query() would answer."""
@@ -2342,10 +2395,47 @@ class TurnCollector(object):
 # Extraction: ways
 # --------------------------------------------------------------------------
 
-class WayCollector(object):
-    """Turns way elements into W records as the responses come in."""
+def road_shape(el):
+    """(points in the direction of travel, one way or not, turned around or
+    not) of a way element. The points are None when one has no position."""
+    points = []
+    for vertex in el.get("geometry") or ():
+        if not vertex or "lat" not in vertex or "lon" not in vertex:
+            return None, 0, False
+        point = (e5(vertex["lat"]), e5(vertex["lon"]))
+        if not points or points[-1] != point:
+            points.append(point)
+    oneway, reverse = parse_oneway(el.get("tags") or {})
+    if reverse:
+        points.reverse()
+    return points, oneway, reverse
 
-    def __init__(self):
+
+def published_roads(elements):
+    """Way elements as published_limits.py takes them: [(road, keys)]."""
+    roads = []
+    for el in elements:
+        tags = el["tags"]
+        points, oneway, _ = road_shape(el)
+        if points and len(points) >= 2:
+            roads.append((published_limits.Road(
+                el["id"], points, oneway, limits_of(tags),
+                closed_to_motorbikes(tags),
+                published_limits.is_frontage(tags.get("name", ""))),
+                published_limits.keys_of(tags)))
+    return roads
+
+
+class WayCollector(object):
+    """Turns way elements into W records as the responses come in.
+
+    published tells which pieces of which way have a limit from the table of
+    the authorities, see published_limits.Published.pieces.
+    """
+
+    def __init__(self, published=None):
+        self.published = published or {}
+        self.published_lines = 0
         self.seen = set()
         self.records = []     # (min_lat, min_lon, max_lat, max_lon, line)
         self.vertex_count = {}  # line -> number of points of its polyline
@@ -2382,24 +2472,38 @@ class WayCollector(object):
             self._skip("highway class not in the pack", highway)
             return
         speed, moto, is_for_cars = limits_of(tags)
-        if not (speed or moto):
+        pieces = self.published.get(el.get("id"))
+        if not (speed or moto or pieces):
             key = next((key for key in SPEED_KEYS if key in tags),
                        SPEED_KEYS[0])
             self._skip("maxspeed " + (parse_speed(tags.get(key))[1]
                                       or "for motorbikes on a closed road"),
                        tags.get(key))
             return
-        points = []
-        for vertex in el.get("geometry") or ():
-            if not vertex or "lat" not in vertex or "lon" not in vertex:
-                self._skip("geometry incomplete")
-                return
-            point = (e5(vertex["lat"]), e5(vertex["lon"]))
-            if not points or points[-1] != point:
-                points.append(point)
+        points, oneway, reverse = road_shape(el)
+        if points is None:
+            self._skip("geometry incomplete")
+            return
         if len(points) < 2:
             self._skip("fewer than 2 distinct points")
             return
+        if reverse:
+            self.reversed += 1
+        if any("mph" in tags.get(key, "").lower() for key in SPEED_KEYS):
+            self.mph_converted += 1
+        if not pieces:
+            self._write(el, points, oneway, (speed, moto, is_for_cars))
+            return
+        for start, end, limits in pieces:
+            part = published_limits.cut(points, start, end)
+            if len(part) >= 2 and (limits[0] or limits[1]):
+                self._write(el, part, oneway, limits)
+                self.published_lines += 1
+
+    def _write(self, el, points, oneway, limits):
+        """One W record: a way, or the piece of it that has these limits."""
+        tags = el["tags"]
+        speed, moto, is_for_cars = limits
         min_lat = min(p[0] for p in points)
         max_lat = max(p[0] for p in points)
         min_lon = min(p[1] for p in points)
@@ -2407,10 +2511,6 @@ class WayCollector(object):
         if not inside_pack_box(min_lat, min_lon, max_lat, max_lon):
             self._skip("not inside the box of the pack")
             return
-        oneway, reverse = parse_oneway(tags)
-        if reverse:
-            points.reverse()
-            self.reversed += 1
         lanes = parse_lanes(tags.get("lanes"))
         if is_for_cars:
             lanes += CLOSED_TO_MOTORBIKES
@@ -2420,12 +2520,10 @@ class WayCollector(object):
             raise RuntimeError("polyline round trip failed for way %s"
                                % way_id_text(el))
         line = "W %d %d %d %d %d %d %d %d %d %d %s" % (
-            speed, moto, oneway, lanes, zone, CLASS_INDEX[highway],
+            speed, moto, oneway, lanes, zone, CLASS_INDEX[tags["highway"]],
             min_lat, min_lon, max_lat, max_lon, polyline)
         self.records.append((min_lat, min_lon, max_lat, max_lon, line))
         self.vertex_count[line] = len(points)
-        if any("mph" in tags.get(key, "").lower() for key in SPEED_KEYS):
-            self.mph_converted += 1
 
     def build(self):
         """Return (sorted list of unique W records, report dictionary).
@@ -2939,6 +3037,15 @@ def parse_args(argv):
                               "script)")
     cameras.add_argument("--no-cameras", dest="cameras", action="store_const",
                          const=None, help="leave these cameras out")
+    limits = parser.add_mutually_exclusive_group()
+    limits.add_argument("--limits", metavar="TABLE",
+                        default=os.path.join(here, "limits",
+                                             "vn_official.tsv"),
+                        help="table of the speed limits that the authorities "
+                             "publish (default: limits/vn_official.tsv next "
+                             "to this script); it needs --osm-file")
+    limits.add_argument("--no-limits", dest="limits", action="store_const",
+                        const=None, help="leave these limits out")
     parser.add_argument("--cache", default=os.path.join(here, ".packcache"),
                         metavar="DIR",
                         help="folder for raw Overpass responses "
@@ -3045,6 +3152,8 @@ def publish_pack(args, points, ways, turns, osm_timestamp, old_pack, summary):
     credit = ATTRIBUTION
     if summary["official_cameras"] is not None:
         credit += CAMERA_CREDIT
+    if (summary["published_limits"] or {}).get("lines"):
+        credit += ("" if credit.endswith(".") else ".") + LIMIT_CREDIT
     blob, bbox = build_pack_bytes(points, ways, args.date, osm_timestamp,
                                   credit, turns)
     problems = self_check(blob, len(points), len(ways), len(turns))
@@ -3101,6 +3210,17 @@ def run(args):
     cameras = None
     if do_points and args.cameras is not None:
         cameras = read_camera_table(args.cameras)
+    published = None
+    if do_ways and args.limits is not None:
+        try:
+            rows = published_limits.read_table(args.limits)
+        except published_limits.TableError as error:
+            raise BuildError(str(error))
+        # The queries ask for roads with a limit alone.
+        if args.osm_file is not None:
+            published = published_limits.Published(rows, args.date)
+        elif rows:
+            log("The published limits stay out: they need --osm-file.")
 
     # The source is the only part that differs, see the module docstring.
     point_collector = PointCollector()
@@ -3116,8 +3236,13 @@ def run(args):
         if do_points:
             point_collector.add_response(source.point_answer())
             turn_collector.add_response(source.turn_answer())
+        if published is not None and published.rows:
+            published.lay_on(published_roads(
+                source.big_roads(published.names_one)))
+            way_collector.published = published.pieces
         if do_ways:
-            way_collector.add_response(source.way_answer())
+            way_collector.add_response(source.way_answer(
+                way_collector.published))
     else:
         source = Overpass(args.cache, args.offline)
         log("build_vn_pack: %s, cache %s, %s" % (
@@ -3152,6 +3277,7 @@ def run(args):
         "turns": turn_report,
         "ways": way_report,
         "official_cameras": None,
+        "published_limits": None,
         "pack": None,
     }
 
@@ -3159,6 +3285,14 @@ def run(args):
     if not incomplete:
         problems = content_problems(do_points, do_ways, points, ways,
                                     way_report)
+    if published is not None and published.rows:
+        for line in published.left_out:
+            log("PUBLISHED LIMIT LEFT OUT: " + to_ascii(line))
+        summary["published_limits"] = dict(
+            published.report, table=os.path.abspath(args.limits),
+            lines=way_collector.published_lines)
+        if published.problem():
+            problems.append(published.problem())
     if do_points and do_ways:
         points, point_report["for_cars_alone"] = mark_expressway_points(
             points, ways)

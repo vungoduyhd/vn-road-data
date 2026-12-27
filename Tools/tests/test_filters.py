@@ -63,7 +63,9 @@ class FilterTextTests(PackTestCase):
                     "n/highway=stop", "n/surveillance:zone=traffic",
                     "n/traffic_sign", "n/traffic_calming", "n/hazard",
                     "w/maxspeed", "w/maxspeed:motorcar",
-                    "w/maxspeed:motorcycle", "r/type=enforcement",
+                    "w/maxspeed:motorcycle",
+                    "w/highway=trunk,primary,secondary,tertiary",
+                    "r/type=enforcement",
                     "r/type=restriction"]
         code, text = self.run_builder("--print-osmium-filters")
         self.assertEqual((code, text), (0, "\n".join(expected) + "\n"))
@@ -71,7 +73,7 @@ class FilterTextTests(PackTestCase):
     def test_what_is_kept_from_hour_to_hour_is_more_than_the_pack_takes(self):
         kept = builder.osmium_road_filters()
         for expression in builder.osmium_filters():
-            if not expression.startswith("w/maxspeed"):
+            if not expression.startswith("w/"):
                 self.assertIn(expression, kept)
         for name in builder.HIGHWAY_CLASSES:
             self.assertTrue(osmium_selects(kept, "way", {"highway": name}))
