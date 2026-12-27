@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the offline Vietnam data pack (vn.wnpack) for a navigation app.
 
-The pack holds road alert points and posted speed limits for the whole of
-Vietnam. Everything is extracted from OpenStreetMap at build time, so the phone
-matches a route against this file offline. The one exception are the cameras
-that the police publish: they come from a table in this project, see "The
-cameras of the police". There are two sources for the rest:
+The pack holds road alert points, posted speed limits and the signs that forbid
+a turn, for the whole of Vietnam. Everything is extracted from OpenStreetMap at
+build time, so the phone matches a route against this file offline. The one
+exception are the cameras that the police publish: they come from a table in
+this project, see "The cameras of the police". There are two sources for the
+rest:
 
   * A file (--osm-file): the country extract of Geofabrik, filtered with
     osmium. The job that runs every hour works this way (hourly.py next to
@@ -30,14 +31,15 @@ Usage
 
     --out PATH       Pack file to write.
     --date D         Value of the "H generated" header line. Default: today.
-    --only WHAT      points, ways or all (default: all).
+    --only WHAT      points, ways or all (default: all). The signs that forbid
+                     a turn come with the points.
     --compare-with OLDPACK
                      Guard against publishing a damaged pack. Nothing is
                      written when the new pack has over 25 percent less than
-                     OLDPACK of any of these: points, ways, points of one kind
-                     (kinds with at least 40 points in OLDPACK). When such a
-                     loss turns out to be real, build once without this option
-                     and compare with that pack from then on.
+                     OLDPACK of any of these: points, ways, turns, points or
+                     turns of one kind (with at least 40 in OLDPACK). When
+                     such a loss turns out to be real, build once without this
+                     option and compare with that pack from then on.
     --cameras TABLE  The table of the cameras of the police. Default:
                      cameras/vn_official.tsv next to this file. The build
                      stops when it is missing or when a line of it is wrong.
@@ -205,8 +207,10 @@ exactly one space:
     H bbox <minLat> <minLon> <maxLat> <maxLon>
     H points <number of P lines>
     H ways <number of W lines>
+    H turns <number of T lines>
     P <kind> <lat5> <lon5> <limit> <direction> [<heading> [<expressway>]]
     W <maxspeed> <maxspeedMotorcycle> <oneway> <lanes> <zone> <class> <minLat5> <minLon5> <maxLat5> <maxLon5> <polyline>
+    T <kind> <lat5> <lon5> <heading> <turned> <metres> <who> <hours>
 
 A trafficLight is the middle of a junction with lights. A wide junction has
 several of them, so that every light of the map has one within 20 m: the app
@@ -227,6 +231,27 @@ older reader sees no more than an odd number of lanes. The polyline is a Google
 encoded polyline with precision 5 and is written raw as the last field. P lines
 are sorted by kind, lat5, lon5; W lines by minLat5, minLon5. When cameras of the
 police are in the pack, the attribution line names them, too.
+
+A T line is a sign that forbids a turn, or allows only one. It is no P line,
+because an older reader counts the P lines that it understands and refuses the
+pack when there are more. A line with another letter it leaves alone.
+  * kind is noLeftTurn, noRightTurn, noStraightOn, noUTurn, onlyLeftTurn,
+    onlyRightTurn, onlyStraightOn or onlyUTurn.
+  * lat5, lon5 is the junction, heading the direction of travel in which one
+    arrives there, 0..359: the sign is only for those who come this way.
+  * turned is the direction of travel, 0..359, at the beginning of the road
+    that nobody may turn into, or with only... the one road where one may go
+    on. A route makes the forbidden turn when it comes in the direction
+    heading and goes on in the direction turned.
+  * metres tells how far behind the junction that road begins: 0 at most
+    junctions, more where a short piece of road lies between the two, as with
+    most U turns on a wide road.
+  * who is all, cars (the sign is not for motorbikes) or motorbikes.
+  * hours is always, or the days 1 (Monday) to 7 and the hours of the day:
+    12345/0600-0900,1600-1930+67/0000-2400. An end that comes before the start
+    is on the next day. Between two "+" the days may be the same or others, and
+    the sign counts when any part says so.
+T lines are sorted by kind, lat5, lon5. turn_signs.py tells what is left out.
 """
 
 import argparse
@@ -246,6 +271,8 @@ import urllib.parse
 import urllib.request
 import zlib
 from xml.etree import ElementTree
+
+import turn_signs
 
 # --------------------------------------------------------------------------
 # Configuration
@@ -370,6 +397,7 @@ ALERT_NODE_RULES = (
 )
 NODE_RULES = JUNCTION_NODE_RULES + ALERT_NODE_RULES
 ENFORCEMENT_RULE = (("type", "enforcement"),)
+RESTRICTION_RULE = (("type", "restriction"),)
 
 
 def speed_way_rules(classes=HIGHWAY_CLASSES):
@@ -596,7 +624,8 @@ def osmium_filters():
     """Every expression that osmium needs to select what the pack needs."""
     return ([osmium_filter("n", rule) for rule in NODE_RULES]
             + [osmium_filter("w", rule) for rule in speed_way_rules()]
-            + [osmium_filter("r", ENFORCEMENT_RULE)])
+            + [osmium_filter("r", ENFORCEMENT_RULE),
+               osmium_filter("r", RESTRICTION_RULE)])
 
 
 def osmium_road_filters():
@@ -607,7 +636,8 @@ def osmium_road_filters():
     are.
     """
     return ([osmium_filter("n", rule) for rule in NODE_RULES]
-            + ["w/highway", osmium_filter("r", ENFORCEMENT_RULE)])
+            + ["w/highway", osmium_filter("r", ENFORCEMENT_RULE),
+               osmium_filter("r", RESTRICTION_RULE)])
 
 
 # --------------------------------------------------------------------------
@@ -1147,6 +1177,16 @@ def check_way_answer(data):
     return None
 
 
+def check_turn_answer(data):
+    """Problem text when the roads of the turns are not usable, else None."""
+    for el in data["elements"]:
+        if el.get("type") == "way" and not (
+                el.get("nodes") and el.get("geometry")
+                and len(el["nodes"]) == len(el["geometry"])):
+            return "way without its nodes in the answer"
+    return None
+
+
 def check_point_answer(data):
     """Problem text when an answer to a node query is not usable, else None."""
     for el in data["elements"]:
@@ -1568,9 +1608,9 @@ class OsmFile(object):
 
     Reads what "osmium tags-filter ... -o vn.osm" writes, as a stream: only
     the node positions and the objects that a rule selects stay in memory.
-    Nothing behind point_answer() and way_answer() can tell this source from a
-    query server. How damaged and incomplete objects are treated is written in
-    the module docstring, "Building from a country extract".
+    Nothing behind point_answer(), way_answer() and turn_answer() can tell this
+    source from a query server. How damaged and incomplete objects are treated
+    is written in the module docstring, "Building from a country extract".
     """
 
     def __init__(self, path, timestamp):
@@ -1579,7 +1619,9 @@ class OsmFile(object):
         self.positions = {}   # node id -> (lat, lon), None when not usable
         self.nodes = []       # (id, tags) of the nodes that NODE_RULES select
         self.ways = []        # (id, tags, node ids) of the roads with a limit
+        self.other_ways = []  # the same without a limit: relations name them
         self.relations = []   # enforcement relations, as finished elements
+        self.restrictions = []      # the ones that forbid a turn, too
         self.way_ids = set()
         self.relation_ids = set()
         self.found = {"node": 0, "way": 0, "relation": 0}
@@ -1607,7 +1649,7 @@ class OsmFile(object):
             "taken over: %d nodes, %d ways, %d relations"
             % (self.found["node"], self.found["way"], self.found["relation"],
                self.megabytes, self.seconds, len(self.nodes), len(self.ways),
-               len(self.relations)))
+               len(self.relations) + len(self.restrictions)))
 
     def _parse(self, handle):
         readers = {"node": self._read_node, "way": self._read_way,
@@ -1663,10 +1705,12 @@ class OsmFile(object):
             self.deleted += 1
             return
         tags = element_tags(element)
-        if any(rule_matches(rule, tags) for rule in speed_way_rules()):
-            self.ways.append((way_id, tags,
-                              [int(child.get("ref")) for child in element
-                               if child.tag == "nd"]))
+        if "highway" in tags:
+            has_limit = any(rule_matches(rule, tags)
+                            for rule in speed_way_rules())
+            (self.ways if has_limit else self.other_ways).append(
+                (way_id, tags, [int(child.get("ref")) for child in element
+                                if child.tag == "nd"]))
 
     def _read_relation(self, element):
         relation_id = self._new_id(element, self.relation_ids)
@@ -1675,8 +1719,11 @@ class OsmFile(object):
             self.deleted += 1
             return
         tags = element_tags(element)
-        if rule_matches(ENFORCEMENT_RULE, tags):
-            self.relations.append({
+        for rule, relations in ((ENFORCEMENT_RULE, self.relations),
+                                (RESTRICTION_RULE, self.restrictions)):
+            if not rule_matches(rule, tags):
+                continue
+            relations.append({
                 "type": "relation", "id": relation_id, "tags": tags,
                 "members": [{"type": child.get("type"),
                              "ref": int(child.get("ref")),
@@ -1711,10 +1758,20 @@ class OsmFile(object):
         The elements are made one at a time: as a list they would need many
         times the memory of the file.
         """
-        return self._answer(self._way_elements())
+        return self._answer(self._way_elements(self.ways))
 
-    def _way_elements(self):
-        for way_id, tags, node_ids in self.ways:
+    def turn_answer(self):
+        """What the query of turns_query() would answer."""
+        named = set(member["ref"] for relation in self.restrictions
+                    for member in relation["members"]
+                    if member["type"] == "way")
+        ways = [way for way in self.ways + self.other_ways if way[0] in named]
+        return self._answer(self.restrictions + [
+            dict(element, nodes=way[2])
+            for way, element in zip(ways, self._way_elements(ways))])
+
+    def _way_elements(self, ways):
+        for way_id, tags, node_ids in ways:
             geometry = []
             for node_id in node_ids:
                 where = self.positions.get(node_id)
@@ -1732,7 +1789,8 @@ class OsmFile(object):
             "read_seconds": round(self.seconds, 1),
             "found": self.found,
             "taken_over": {"node": len(self.nodes), "way": len(self.ways),
-                           "relation": len(self.relations)},
+                           "relation": len(self.relations)
+                           + len(self.restrictions)},
             "marked_as_deleted": self.deleted,
             "nodes_without_position": self.without_position,
         }}
@@ -1759,6 +1817,16 @@ def points_queries():
         ("points signals, level crossings, toll booths", junctions),
         ("points cameras, signs, calming, hazards, enforcement", alerts),
     ]
+
+
+def turns_query():
+    """The relations that forbid a turn, and the roads that they name."""
+    return QUERY_HEAD + (
+        'relation%s(area.vn);\n'
+        'out body qt;\n'
+        'way(r);\n'
+        'out body geom qt;\n' % overpass_filter(RESTRICTION_RULE)
+    )
 
 
 def way_query(classes, cell):
@@ -2223,6 +2291,42 @@ def add_official_cameras(points, rows, path):
 
 
 # --------------------------------------------------------------------------
+# Extraction: turns that a sign forbids
+# --------------------------------------------------------------------------
+
+class TurnCollector(object):
+    """Gathers the relations and their roads, then turns them into T lines."""
+
+    def __init__(self):
+        self.places = {}      # node id -> (lat, lon)
+        self.roads = {}       # way id -> (tags, node ids)
+        self.relations = {}   # id -> (id, tags, [(type, id, role)])
+        self.timestamps = []
+
+    def add_response(self, data):
+        self.timestamps.append(data["osm3s"]["timestamp_osm_base"])
+        for el in data["elements"]:
+            if el.get("type") == "way":
+                self.roads[el["id"]] = (el.get("tags") or {}, el["nodes"])
+                for node_id, vertex in zip(el["nodes"], el["geometry"]):
+                    if vertex:
+                        self.places[node_id] = (vertex["lat"], vertex["lon"])
+            elif el.get("type") == "relation":
+                self.relations[el["id"]] = (el["id"], el.get("tags") or {}, [
+                    (member.get("type"), member.get("ref"), member.get("role"))
+                    for member in el.get("members") or ()])
+
+    def build(self):
+        """Return (list of T tuples, report dictionary)."""
+        signs, report = turn_signs.turn_signs(
+            self.places, self.roads, list(self.relations.values()),
+            closed_to_motorbikes)
+        inside = [sign for sign in signs if inside_pack_box(*sign[1:3] * 2)]
+        report["outside_the_box_of_the_pack"] = len(signs) - len(inside)
+        return inside, report
+
+
+# --------------------------------------------------------------------------
 # Extraction: ways
 # --------------------------------------------------------------------------
 
@@ -2496,10 +2600,11 @@ def read_check(data, way_report):
 # Pack writer and self check
 # --------------------------------------------------------------------------
 
-def build_pack_bytes(points, ways, date, osm_timestamp, credit=ATTRIBUTION):
+def build_pack_bytes(points, ways, date, osm_timestamp, credit=ATTRIBUTION,
+                     turns=()):
     """Assemble the pack text. Returns (bytes, bbox as four e5 integers)."""
-    lats = [p[1] for p in points]
-    lons = [p[2] for p in points]
+    lats = [p[1] for part in (points, turns) for p in part]
+    lons = [p[2] for part in (points, turns) for p in part]
     for rec in ways:
         lats.extend((rec[0], rec[2]))
         lons.extend((rec[1], rec[3]))
@@ -2516,15 +2621,18 @@ def build_pack_bytes(points, ways, date, osm_timestamp, credit=ATTRIBUTION):
         "H bbox %s" % " ".join(fmt_e5(value) for value in bbox),
         "H points %d" % len(points),
         "H ways %d" % len(ways),
+        "H turns %d" % len(turns),
     ]
     for point in points:
         lines.append("P " + " ".join(str(value) for value in point))
     for rec in ways:
         lines.append(rec[4])
+    for turn in turns:
+        lines.append("T " + " ".join(str(value) for value in turn))
     return ("\n".join(lines) + "\n").encode("utf-8"), bbox
 
 
-def self_check(blob, expect_points, expect_ways):
+def self_check(blob, expect_points, expect_ways, expect_turns=0):
     """Parse the pack bytes again and verify every promise of the format.
 
     Returns a list of problems (empty when the pack is sound).
@@ -2543,11 +2651,11 @@ def self_check(blob, expect_points, expect_ways):
     if not text.endswith("\n"):
         problems.append("last line is not terminated")
     lines = text.split("\n")[:-1]
-    head = lines[:8]
+    head = lines[:9]
     expected_head = ("WNPACK 1", "H region VN", "H generated ",
                      "H osm_timestamp ", "H attribution ", "H bbox ",
-                     "H points ", "H ways ")
-    if len(head) < 8 or any(not line.startswith(prefix)
+                     "H points ", "H ways ", "H turns ")
+    if len(head) < 9 or any(not line.startswith(prefix)
                             for line, prefix in zip(head, expected_head)):
         return problems + ["header lines are not the expected ones"]
     try:
@@ -2555,6 +2663,7 @@ def self_check(blob, expect_points, expect_ways):
                for value in head[5].split(" ")[2:]]
         declared_points = int(head[6].split(" ")[2])
         declared_ways = int(head[7].split(" ")[2])
+        declared_turns = int(head[8].split(" ")[2])
     except (ValueError, IndexError):
         return problems + ["header numbers do not parse"]
     if len(box) != 4:
@@ -2562,17 +2671,21 @@ def self_check(blob, expect_points, expect_ways):
     kinds = set(KINDS)
     count_points = 0
     count_ways = 0
+    count_turns = 0
     previous_point = None
     previous_way = None
+    previous_turn = None
     seen_way = False
     low_lat = low_lon = None
     high_lat = high_lon = None
-    for number, line in enumerate(lines[8:], 9):
+    for number, line in enumerate(lines[9:], 10):
         if line != line.strip() or "  " in line:
             problems.append("line %d has stray spaces" % number)
             continue
         fields = line.split(" ")
         try:
+            if previous_turn is not None and fields[0] != "T":
+                raise ValueError("another line after a T line")
             if fields[0] == "P":
                 if seen_way:
                     raise ValueError("P line after a W line")
@@ -2624,6 +2737,23 @@ def self_check(blob, expect_points, expect_ways):
                     raise ValueError("W lines are not sorted")
                 previous_way = key
                 count_ways += 1
+            elif fields[0] == "T":
+                if not (len(fields) == 9
+                        and fields[1] in turn_signs.KINDS.values()
+                        and fields[7] in turn_signs.WHO
+                        and turn_signs.HOURS_RE.match(fields[8])):
+                    raise ValueError("bad T line")
+                lat5, lon5, heading, turned, away = [
+                    int(value) for value in fields[2:7]]
+                if not (0 <= heading <= 359 and 0 <= turned <= 359
+                        and away >= 0):
+                    raise ValueError("heading or distance out of range")
+                key = (fields[1], lat5, lon5)
+                if previous_turn is not None and key < previous_turn:
+                    raise ValueError("T lines are not sorted")
+                previous_turn = key
+                count_turns += 1
+                extent = (lat5, lon5, lat5, lon5)
             else:
                 raise ValueError("unknown line type")
         except ValueError as error:
@@ -2644,6 +2774,9 @@ def self_check(blob, expect_points, expect_ways):
     if count_ways != declared_ways or count_ways != expect_ways:
         problems.append("W lines: %d in the file, %d in the header, %d built"
                         % (count_ways, declared_ways, expect_ways))
+    if count_turns != declared_turns or count_turns != expect_turns:
+        problems.append("T lines: %d in the file, %d in the header, %d built"
+                        % (count_turns, declared_turns, expect_turns))
     if low_lat is not None:
         if box != [low_lat, low_lon, high_lat, high_lon]:
             problems.append("bbox header does not match the content")
@@ -2675,8 +2808,10 @@ def content_problems(do_points, do_ways, points, ways, way_report):
 
 
 def pack_counts(blob):
-    """Count the content of a pack: {"points": n, "ways": n, "kinds": {}}.
+    """Count the content of a pack: {"points": n, "ways": n, "turns": n,
+    "kinds": {}}, the last one for the points and the turns of each kind.
 
+    A pack from the time before the turns has none, and its header names none.
     Raises ValueError when the bytes are not a complete pack of version 1.
     Line ends of Windows are accepted, a checkout may have changed them.
     """
@@ -2684,23 +2819,25 @@ def pack_counts(blob):
     if lines[0] != b"WNPACK 1":
         raise ValueError("it does not start with WNPACK 1")
     kinds = {}
-    ways = 0
-    header = {}
+    points = ways = turns = 0
+    header = {b"turns": b"0"}
     for line in lines[1:]:
         if line.startswith(b"W "):
             ways += 1
-        elif line.startswith(b"P "):
+        elif line.startswith((b"P ", b"T ")):
+            points += line[:1] == b"P"
+            turns += line[:1] == b"T"
             bump(kinds, to_ascii(line.split(b" ")[1].decode("utf-8")))
         elif line.startswith(b"H "):
             _, key, value = line.split(b" ", 2)
             header[key] = value
-    points = sum(kinds.values())
-    for key, count in ((b"points", points), (b"ways", ways)):
+    for key, count in ((b"points", points), (b"ways", ways),
+                       (b"turns", turns)):
         if header.get(key) != b"%d" % count:
             raise ValueError("it holds %d %s, its header says %s" % (
                 count, key.decode("ascii"),
                 to_ascii(header.get(key, b"nothing").decode("utf-8"))))
-    return {"points": points, "ways": ways, "kinds": kinds}
+    return {"points": points, "ways": ways, "turns": turns, "kinds": kinds}
 
 
 def read_old_pack(path):
@@ -2721,10 +2858,12 @@ def read_old_pack(path):
 def shrink_problems(old, new):
     """What the new pack lost by more than MAX_SHRINK, as problem texts."""
     pairs = [("points", old["points"], new["points"]),
-             ("ways", old["ways"], new["ways"])]
+             ("ways", old["ways"], new["ways"]),
+             ("turns", old["turns"], new["turns"])]
     for kind in sorted(old["kinds"]):
         if old["kinds"][kind] >= GUARD_MIN_POINTS:
-            pairs.append(("points of the kind " + kind, old["kinds"][kind],
+            name = "points" if kind in KINDS else "turns"
+            pairs.append((name + " of the kind " + kind, old["kinds"][kind],
                           new["kinds"].get(kind, 0)))
     return ["%d %s, the old pack has %d (%.1f percent less)"
             % (now, name, before, 100.0 * (before - now) / before)
@@ -2775,8 +2914,8 @@ def parse_args(argv):
                              "tags-filter --expressions=FILE' and exit")
     parser.add_argument("--compare-with", default=None, metavar="OLDPACK",
                         help="write nothing when the new pack has over 25 "
-                             "percent fewer points, ways or points of a "
-                             "common kind than this pack")
+                             "percent fewer points, ways or turns, or fewer "
+                             "of a common kind, than this pack")
     cameras = parser.add_mutually_exclusive_group()
     cameras.add_argument("--cameras", metavar="TABLE",
                          default=os.path.join(here, "cameras",
@@ -2819,13 +2958,13 @@ def parse_args(argv):
 
 
 def collect_from_servers(client, do_points, do_ways, point_collector,
-                         way_collector):
+                         turn_collector, way_collector):
     """Fill the collectors with the answers of the query servers.
 
     Returns (incomplete, check_data): the labels of everything that is missing
     or out of date, and the answer to the count check or None.
     """
-    client.planned = ((2 if do_points else 0)
+    client.planned = ((3 if do_points else 0)
                       + (1 + sum(len(plan[2]) for plan in WAY_PLAN)
                          if do_ways else 0))
     check_data = None
@@ -2838,6 +2977,13 @@ def collect_from_servers(client, do_points, do_ways, point_collector,
                 point_collector.add_response(data)
             else:
                 incomplete.append(label)
+        label = "turns that a sign forbids"
+        status, data = client.resolve(label, turns_query(),
+                                      validator=check_turn_answer)
+        if status == "ok":
+            turn_collector.add_response(data)
+        else:
+            incomplete.append(label)
     if do_ways:
         for group, classes, cells in WAY_PLAN:
             for cell in cells:
@@ -2856,7 +3002,8 @@ def collect_from_servers(client, do_points, do_ways, point_collector,
 
     # The answers of one pack must show nearly the same state of the map. A
     # cache that was filled months apart is reported, not silently mixed.
-    timestamps = point_collector.timestamps + way_collector.timestamps
+    timestamps = (point_collector.timestamps + turn_collector.timestamps
+                  + way_collector.timestamps)
     if timestamps:
         newest = max(timestamps)
         floor = timestamp_seconds(newest) - MAX_CACHE_SPREAD_S
@@ -2876,7 +3023,7 @@ def collect_from_servers(client, do_points, do_ways, point_collector,
     return incomplete, check_data
 
 
-def publish_pack(args, points, ways, osm_timestamp, old_pack, summary):
+def publish_pack(args, points, ways, turns, osm_timestamp, old_pack, summary):
     """Build the pack, check it and write it. Returns the exit code.
 
     Nothing touches the file of --out before every check has passed.
@@ -2885,8 +3032,8 @@ def publish_pack(args, points, ways, osm_timestamp, old_pack, summary):
     if summary["official_cameras"] is not None:
         credit += CAMERA_CREDIT
     blob, bbox = build_pack_bytes(points, ways, args.date, osm_timestamp,
-                                  credit)
-    problems = self_check(blob, len(points), len(ways))
+                                  credit, turns)
+    problems = self_check(blob, len(points), len(ways), len(turns))
     if problems:
         for problem in problems:
             log("SELF CHECK FAILED: " + problem)
@@ -2913,8 +3060,14 @@ def publish_pack(args, points, ways, osm_timestamp, old_pack, summary):
         "bytes": len(blob),
         "sha256": hashlib.sha256(blob).hexdigest(),
         "points": len(points),
-        "points_by_kind": new_pack["kinds"],
+        "points_by_kind": dict(
+            (kind, count) for kind, count in new_pack["kinds"].items()
+            if kind in KINDS),
         "ways": len(ways),
+        "turns": len(turns),
+        "turns_by_kind": dict(
+            (kind, count) for kind, count in new_pack["kinds"].items()
+            if kind not in KINDS),
         "bbox": [fmt_e5(value) for value in bbox],
         "osm_timestamp": osm_timestamp,
     }
@@ -2937,6 +3090,7 @@ def run(args):
 
     # The source is the only part that differs, see the module docstring.
     point_collector = PointCollector()
+    turn_collector = TurnCollector()
     way_collector = WayCollector()
     incomplete = []
     check_data = None
@@ -2947,6 +3101,7 @@ def run(args):
         source.read()
         if do_points:
             point_collector.add_response(source.point_answer())
+            turn_collector.add_response(source.turn_answer())
         if do_ways:
             way_collector.add_response(source.way_answer())
     else:
@@ -2955,19 +3110,23 @@ def run(args):
             args.only, args.cache,
             "offline" if args.offline else "online, one request at a time"))
         incomplete, check_data = collect_from_servers(
-            source, do_points, do_ways, point_collector, way_collector)
+            source, do_points, do_ways, point_collector, turn_collector,
+            way_collector)
 
     points, point_report = ([], None)
+    turns, turn_report = ([], None)
     ways, way_report = ([], None)
     if do_points:
         points, point_report = point_collector.build()
+        turns, turn_report = turn_collector.build()
     if do_ways:
         ways, way_report = way_collector.build()
         way_report["server_count_check"] = (
             read_check(check_data, way_report) if check_data is not None
             else None)
 
-    timestamps = point_collector.timestamps + way_collector.timestamps
+    timestamps = (point_collector.timestamps + turn_collector.timestamps
+                  + way_collector.timestamps)
     summary = {
         "format": "WNPACK 1",
         "only": args.only,
@@ -2976,6 +3135,7 @@ def run(args):
         "osm_timestamp_oldest": min(timestamps) if timestamps else None,
         "osm_timestamp_newest": max(timestamps) if timestamps else None,
         "points": point_report,
+        "turns": turn_report,
         "ways": way_report,
         "official_cameras": None,
         "pack": None,
@@ -3006,7 +3166,7 @@ def run(args):
         summary["input_problems"] = problems
         exit_code = 2
     else:
-        exit_code = publish_pack(args, points, ways, min(timestamps),
+        exit_code = publish_pack(args, points, ways, turns, min(timestamps),
                                  old_pack, summary)
         if exit_code == 0 and incomplete:
             exit_code = 3

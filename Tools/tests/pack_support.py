@@ -144,6 +144,7 @@ def osmium_selects(expressions, object_type, tags):
 def every_query():
     """Every Overpass query of a complete build, without the count check."""
     queries = [query for _, query in builder.points_queries()]
+    queries.append(builder.turns_query())
     for _, classes, cells in builder.WAY_PLAN:
         queries += [builder.way_query(classes, cell) for cell in cells]
     return queries
@@ -152,6 +153,7 @@ def every_query():
 def answer_like_a_server(osm, query, timestamp):
     """The JSON a query server would send for this query and this map."""
     where = dict((node_id, place) for node_id, place, _, _ in osm.nodes)
+    roads = dict((way[0], way) for way in osm.ways)
     elements = [{"type": "area", "id": 3600049915}]
     for node_id, (lat, lon), tags, _ in osm.nodes:
         if overpass_selects(query, "node", tags):
@@ -175,9 +177,19 @@ def answer_like_a_server(osm, query, timestamp):
                 "type": "relation", "id": relation_id, "tags": tags,
                 "members": [{"type": kind, "ref": ref, "role": role}
                             for kind, ref, role in members]})
-            elements += [{"type": "node", "id": ref, "lat": where[ref][0],
-                          "lon": where[ref][1]}
-                         for kind, ref, _ in members if kind == "node"]
+            if "\nway(r);\n" not in query:
+                elements += [{"type": "node", "id": ref, "lat": where[ref][0],
+                              "lon": where[ref][1]}
+                             for kind, ref, _ in members if kind == "node"]
+                continue
+            for kind, ref, _ in members:
+                if kind == "way":
+                    way_id, node_ids, tags, _ = roads[ref]
+                    elements.append({
+                        "type": "way", "id": way_id, "tags": tags,
+                        "nodes": node_ids, "geometry": [
+                            {"lat": where[node][0], "lon": where[node][1]}
+                            for node in node_ids]})
     return json.dumps({"osm3s": {"timestamp_osm_base": timestamp},
                        "elements": elements}).encode("utf-8")
 

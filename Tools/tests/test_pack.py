@@ -528,7 +528,7 @@ class WholePackTests(PackTestCase):
         osm = OsmXml()
         kinds = [dict(rule) for rule in builder.NODE_RULES]
         for number in range(60):
-            tags = dict((key, value or "bump") for key, value
+            tags = dict((key, (value or "bump").strip("*")) for key, value
                         in kinds[number % len(kinds)].items())
             if number % 4 == 0:
                 tags["traffic_sign"] = "VN:P.127[%d]" % (30 + number)
@@ -543,6 +543,12 @@ class WholePackTests(PackTestCase):
         osm.relation(500, [("node", 100000, "device"), ("node", 7, "from")],
                      {"type": "enforcement", "enforcement": "maxspeed",
                       "maxspeed": "60"})
+        # From the end of a road to the next one, without a limit of its own.
+        osm.way(501, [osm.ways[2][1][-1], osm.ways[3][1][-1]],
+                {"highway": "service"})
+        osm.relation(502, [("way", 501, "to"), ("way", osm.ways[2][0], "from"),
+                           ("node", osm.ways[2][1][-1], "via")],
+                     {"type": "restriction", "restriction": "no_right_turn"})
         return osm
 
     def test_the_header(self):
@@ -552,15 +558,18 @@ class WholePackTests(PackTestCase):
         lines = self.read("new.wnpack").decode("ascii").split("\n")
         points = [line for line in lines if line.startswith("P ")]
         ways = [line for line in lines if line.startswith("W ")]
-        self.assertEqual(lines[:8], [
+        turns = [line for line in lines if line.startswith("T ")]
+        self.assertEqual(lines[:9], [
             "WNPACK 1", "H region VN", "H generated 2026-12-24",
             "H osm_timestamp " + now,
             "H attribution (c) OpenStreetMap contributors, ODbL 1.0, "
             "openstreetmap.org/copyright",
             "H bbox 10.00000 106.00000 21.80000 106.59000",
-            "H points %d" % len(points), "H ways %d" % len(ways)])
+            "H points %d" % len(points), "H ways %d" % len(ways),
+            "H turns 1"])
+        self.assertEqual(len(turns), 1)
         self.assertEqual(len(ways), 56)
-        self.assertEqual(lines, lines[:8] + points + ways + [""])
+        self.assertEqual(lines, lines[:9] + points + ways + turns + [""])
         self.assertEqual(self.summary(text)["pack"]["points"], len(points))
 
     def test_both_sources_give_the_same_pack(self):

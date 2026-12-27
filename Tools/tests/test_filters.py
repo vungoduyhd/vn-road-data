@@ -42,6 +42,11 @@ class FilterTextTests(PackTestCase):
             'out body qt;\n'
             'node(r);\n'
             'out skel qt;\n'))
+        self.assertEqual(builder.turns_query(), HEAD + (
+            'relation["type"="restriction"](area.vn);\n'
+            'out body qt;\n'
+            'way(r);\n'
+            'out body geom qt;\n'))
         self.assertEqual(
             builder.way_query(("trunk", "trunk_link"), (6.0, 102.0, 16.5, 118.0)),
             HEAD + "(\n%s);\nout tags geom qt;\n" % "".join(
@@ -58,7 +63,8 @@ class FilterTextTests(PackTestCase):
                     "n/highway=stop", "n/surveillance:zone=traffic",
                     "n/traffic_sign", "n/traffic_calming", "n/hazard",
                     "w/maxspeed", "w/maxspeed:motorcar",
-                    "w/maxspeed:motorcycle", "r/type=enforcement"]
+                    "w/maxspeed:motorcycle", "r/type=enforcement",
+                    "r/type=restriction"]
         code, text = self.run_builder("--print-osmium-filters")
         self.assertEqual((code, text), (0, "\n".join(expected) + "\n"))
 
@@ -81,7 +87,7 @@ class FilterTextTests(PackTestCase):
         # a comment, "!" before "=" negates, the first "/" ends the type. "*"
         # around a value is meant: that is a text inside the value.
         rules = (builder.NODE_RULES + builder.speed_way_rules()
-                 + (builder.ENFORCEMENT_RULE,))
+                 + (builder.ENFORCEMENT_RULE, builder.RESTRICTION_RULE))
         for key, wanted in itertools.chain(*rules):
             values = wanted if isinstance(wanted, tuple) else (wanted or "x",)
             for text in (key,) + values:
@@ -103,7 +109,7 @@ class SameSelectionTests(PackTestCase):
         yield {}
         yield {"name": "x"}
         rules = (builder.NODE_RULES + builder.speed_way_rules()
-                 + (builder.ENFORCEMENT_RULE,))
+                 + (builder.ENFORCEMENT_RULE, builder.RESTRICTION_RULE))
         singles = []
         for rule in rules:
             choices = []
@@ -131,7 +137,8 @@ class SameSelectionTests(PackTestCase):
         source = self.load(osm)
         taken = {"node": [number for number, _ in source.nodes],
                  "way": [number for number, _, _ in source.ways],
-                 "relation": [rel["id"] for rel in source.relations]}
+                 "relation": sorted(rel["id"] for rel in source.relations
+                                    + source.restrictions)}
         queries = every_query()
         expressions = builder.osmium_filters()
         more = 0

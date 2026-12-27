@@ -93,9 +93,10 @@ class DataStateTests(PackTestCase):
 class GuardTests(PackTestCase):
 
     def counts(self, **changes):
-        kinds = {"levelCrossing": 1000, "speedBump": 40, "stopSign": 39}
+        kinds = {"levelCrossing": 1000, "speedBump": 40, "stopSign": 39,
+                 "noUTurn": 60}
         kinds.update(changes.pop("kinds", {}))
-        counts = {"points": 1200, "ways": 2000, "kinds": kinds}
+        counts = {"points": 1200, "ways": 2000, "turns": 100, "kinds": kinds}
         counts.update(changes)
         return counts
 
@@ -115,11 +116,15 @@ class GuardTests(PackTestCase):
                           "(25.1 percent less)"], points=899)
         self.assert_lost(["1499 ways, the old pack has 2000 "
                           "(25.1 percent less)"], ways=1499)
+        self.assert_lost(["74 turns, the old pack has 100 "
+                          "(26.0 percent less)"], turns=74)
         self.assert_lost(["749 points of the kind levelCrossing, the old pack "
                           "has 1000 (25.1 percent less)"],
                          kinds={"levelCrossing": 749})
         self.assert_lost(["29 points of the kind speedBump, the old pack has "
                           "40 (27.5 percent less)"], kinds={"speedBump": 29})
+        self.assert_lost(["44 turns of the kind noUTurn, the old pack has 60 "
+                          "(26.7 percent less)"], kinds={"noUTurn": 44})
 
     def test_a_kind_that_is_gone(self):
         new = self.counts()
@@ -134,13 +139,24 @@ class GuardTests(PackTestCase):
     def test_the_counts_of_a_pack(self):
         code, _ = self.build(small_map(3, 2, 4))
         self.assertEqual(code, 0)
-        expected = {"points": 5, "ways": 4,
+        expected = {"points": 5, "ways": 4, "turns": 0,
                     "kinds": {"levelCrossing": 3, "stopSign": 2}}
         pack = self.read("new.wnpack")
         self.assertEqual(builder.pack_counts(pack), expected)
         # A checkout on Windows may have changed the line ends.
         self.assertEqual(
             builder.pack_counts(pack.replace(b"\n", b"\r\n")), expected)
+        # What was published before the turns came says nothing about them.
+        old = pack.replace(b"H turns 0\n", b"")
+        self.assertEqual(builder.pack_counts(old), expected)
+        for sign in (b"T noUTurn 1000000 10600000 0 180 0 all always\n",
+                     b"T noUTurn 1100000 10600000 0 180 0 cars always\n"):
+            pack += sign
+        expected["kinds"]["noUTurn"] = expected["turns"] = 2
+        self.assertEqual(builder.pack_counts(pack.replace(
+            b"H turns 0", b"H turns 2")), expected)
+        with self.assertRaisesRegex(ValueError, "2 turns, its header says 0"):
+            builder.pack_counts(pack)
 
     def guarded_build(self, osm):
         return self.build(osm, "--compare-with", self.path("old.wnpack"))
@@ -225,11 +241,19 @@ class ContentTests(PackTestCase):
 class SelfCheckTests(PackTestCase):
 
     def test_every_kind_of_damage_is_found(self):
-        self.assertEqual(self.build(small_map(2, 1, 2))[0], 0)
+        osm = small_map(2, 1, 2)
+        for number in (1, 2):   # no U turn at either end of the first road
+            osm.relation(number, [("way", 1, "from"), ("way", 1, "to"),
+                                  ("node", 999 + number, "via")],
+                         {"type": "restriction", "restriction": "no_u_turn"})
+        self.assertEqual(self.build(osm)[0], 0)
         good = self.read("new.wnpack")
-        self.assertEqual(builder.self_check(good, 3, 2), [])
-        point, point_2, stop, way, way_2 = (
-            good.decode("ascii").splitlines()[8:])
+        self.assertEqual(builder.self_check(good, 3, 2, 2), [])
+        point, point_2, stop, way, way_2, turn, turn_2 = (
+            good.decode("ascii").splitlines()[9:])
+        self.assertEqual([turn, turn_2], [
+            "T noUTurn 1000000 10650000 270 90 0 all always",
+            "T noUTurn 1000000 10660000 90 270 0 all always"])
         line = way.split(" ")[11]
 
         def swap(*pairs):
@@ -263,6 +287,15 @@ class SelfCheckTests(PackTestCase):
              swap(("H ways 2", "H ways 1"))),
             ("1 in the header, 2 built",
              swap((way_2 + "\n", ""), ("H ways 2", "H ways 1"))),
+            ("do not parse", swap(("H turns 2", "H turns two"))),
+            ("T lines: 2 in the file, 1 in the header",
+             swap(("H turns 2", "H turns 1"))),
+            ("1 in the header, 2 built",
+             swap((turn_2 + "\n", ""), ("H turns 2", "H turns 1"))),
+            ("T lines are not sorted",
+             swap((turn + "\n" + turn_2, turn_2 + "\n" + turn))),
+            ("another line after a T line",
+             swap((stop + "\n", ""), (turn_2, turn_2 + "\n" + stop))),
             ("stray spaces", swap((stop, stop + " "))),
             ("stray spaces", swap((stop, stop.replace(" ", "  ", 1)))),
             ("unknown line type", swap((stop, "Q" + stop[1:]))),
@@ -288,9 +321,17 @@ class SelfCheckTests(PackTestCase):
             (5, "3"), (6, "14"))]
         damaged += [("bounds differ", field(index, "1"))
                     for index in (7, 8, 9, 10)]
+        damaged += [("bad T line", swap((turn, turn.replace(old, new))))
+                    for old, new in (
+                        ("noUTurn", "noTurn"), (" all", " bikes"),
+                        ("always", "0600-0900"), ("always", "8/0600-0900"),
+                        ("always", "always 1"), (" 0 all", " all"))]
+        damaged += [("out of range", swap((turn, turn.replace(old, new))))
+                    for old, new in ((" 270", " 360"), (" 90", " 360"),
+                                     (" 90", " -1"), (" 0 all", " -1 all"))]
         for message, blob in damaged:
             self.assertIn(message,
-                          " / ".join(builder.self_check(blob, 3, 2)))
+                          " / ".join(builder.self_check(blob, 3, 2, 2)))
 
     def test_a_pack_that_fails_is_not_written(self):
         self.write("new.wnpack", "the old pack")
@@ -334,7 +375,8 @@ class CacheTests(PackTestCase):
     def test_a_missing_answer(self):
         self.fill_cache(small_map(), stamp())
         queries = every_query()
-        for query in (queries[-1], queries[0]):         # roads, then points
+        # Roads, turns, then points.
+        for query in (queries[-1], builder.turns_query(), queries[0]):
             answer = self.answer_path(query)
             os.replace(answer, answer + ".away")
             code, text = self.offline()
