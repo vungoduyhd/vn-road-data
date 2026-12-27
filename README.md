@@ -11,6 +11,9 @@ liệu và công cụ tạo ra dữ liệu đó:
   `Tools/limits/README.md`.
 - **Biển cấm rẽ trái, rẽ phải, đi thẳng, quay đầu** và biển chỉ cho đi một hướng, khoảng 3.400 biển. Biển nào cũng ghi rõ cấm
   xe gì, cấm giờ nào. Hơn một nửa không cấm xe máy.
+- **Biển tốc độ, biển bắt đầu và hết khu đông dân cư do người dùng ứng dụng NaviTap ghi lại.** Đi ngang tấm biển thì họ bấm chọn
+  đúng con số trên biển. Chỉ biển của người đã đồng ý góp mới có ở đây. Mỗi biển có vị trí, hướng đi, con số, ghi cho xe máy hay
+  ô tô và đã được ghi mấy lần. Không có tên, không có ngày giờ, không có gì cho biết ai đã ghi.
 - **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
   `Tools/cameras/sources.tsv`.
 
@@ -26,6 +29,8 @@ Hai địa chỉ tải về, không bao giờ đổi:
 Dữ liệu chỉ để tham khảo. OpenStreetMap do cộng đồng đóng góp nên có chỗ thiếu, có chỗ cũ. Danh sách camera thường chỉ ghi tên
 đường hoặc số km, nên vị trí phải dò trên bản đồ, chưa ai ra tận nơi kiểm tra. Cứ theo biển báo và đèn tín hiệu ngoài đường mà đi.
 
+Biển do người dùng NaviTap ghi cũng chưa ai ra tận nơi kiểm tra. Biển nào được ghi lại nhiều lần thì đáng tin hơn.
+
 Thấy giới hạn tốc độ, biển cấm rẽ hoặc gờ giảm tốc sai thì sửa thẳng trên [openstreetmap.org](https://www.openstreetmap.org):
 một, hai giờ sau là có ở đây. Camera phạt nguội thì sửa trong `Tools/cameras/vn_official.tsv`, cách làm ở
 `Tools/cameras/README.md`.
@@ -37,6 +42,9 @@ Quy trình `datapack` chạy mỗi giờ một lần. Mỗi tuần lấy dữ li
 OpenStreetMap. Khi công cụ được sửa để lấy thêm loại dữ liệu mới thì cũng lấy lại bản gốc. Tệp mới được kiểm từng dòng rồi so
 với tệp đang đăng: số điểm, số đoạn đường, số biển cấm rẽ, hoặc riêng một loại nào trong đó mà giảm quá 25% thì không đăng. Bước
 nào không đạt thì giữ nguyên tệp đang đăng, giờ sau làm lại.
+
+Danh sách biển do người dùng NaviTap ghi cũng được lấy lại mỗi giờ. Dòng nào ghi sai, biển nào cách đường quá 25 m hoặc không
+đúng hướng của con đường thì bỏ. Giờ nào không lấy được danh sách thì dùng lại danh sách gần nhất, tối đa 14 ngày.
 
 GitHub hay bỏ qua lịch hẹn giờ, nên mỗi lượt tự gọi lượt sau: xong việc thì chờ 55 phút rồi mở lượt mới, một giờ sau nữa thì kiểm
 tra xem lượt đó còn chạy không. Thời gian chờ là "wait timer" của môi trường `next-hour` (Settings, Environments). Ai chép kho này
@@ -51,6 +59,7 @@ chạy lại, và GitHub chỉ gửi email báo lỗi cho lượt chạy theo l�
 | `Tools/turn_signs.py` | Đọc biển cấm rẽ trên OpenStreetMap: ở đâu, cấm xe gì, giờ nào |
 | `Tools/published_limits.py` | Tìm trên bản đồ những đoạn đường có số do cơ quan chức năng công bố |
 | `Tools/pack_changes.py` | Tạo phần vừa đổi. Định dạng cũng ghi ở đầu mã |
+| `Tools/rider_signs.py` | Lấy danh sách biển do người dùng NaviTap ghi, bỏ dòng sai và biển không nằm bên đường nào |
 | `Tools/cameras/` | Bảng camera phạt nguội và nguồn của từng danh sách |
 | `Tools/limits/` | Bảng giới hạn tốc độ do cơ quan chức năng công bố và nguồn của từng số |
 | `Tools/tests/` | Bài kiểm tra. Sửa công cụ hoặc bảng camera thì phải đạt hết mới được đăng |
@@ -62,7 +71,8 @@ chạy lại, và GitHub chỉ gửi email báo lỗi cho lượt chạy theo l�
 Dữ liệu: © những người đóng góp cho OpenStreetMap, giấy phép
 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/), xem
 <https://www.openstreetmap.org/copyright>. Các tệp dữ liệu và bảng camera là dữ liệu phái sinh nên cũng theo giấy phép đó: ai
-dùng thì ghi nguồn, ai sửa rồi phát hành thì để cùng giấy phép.
+dùng thì ghi nguồn, ai sửa rồi phát hành thì để cùng giấy phép. Biển do người dùng NaviTap ghi cũng phát hành theo giấy phép
+này, họ đã đồng ý trước khi góp.
 
 ## In English
 
@@ -72,3 +82,7 @@ provinces of Vietnam publish are in it as well, located on OpenStreetMap, and so
 published, on roads where the map has none or where an order has lowered it since. The two addresses above never change: the
 whole file, and only what is new. The formats are described at the top of `Tools/build_vn_pack.py` and `Tools/pack_changes.py`.
 For information only: the signs on the road always count. Data © OpenStreetMap contributors, Open Database License 1.0.
+
+Speed limit signs, and the signs where a built up area begins or ends, that riders of the app NaviTap have written down are in it,
+too (the S lines): only from riders who have said yes to that, without a name, a day or a time, or anything else that tells who it
+was. They are published under the same licence as the rest.
