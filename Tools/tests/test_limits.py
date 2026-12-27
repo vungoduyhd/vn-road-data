@@ -308,6 +308,15 @@ class LanesTests(LimitsTestCase):
                  row([(0, 0), (2000, 0)], "", 60, "motorbikes", source="tphcm-1/2"))
         self.assertEqual([road[:2] for road in self.roads()], [(80, 60), (80, 60)])
 
+    def test_what_cars_may_do_in_the_outer_lane_is_not_for_the_middle(self):
+        # The lane beside the big ones is for both, with 60. On the second way nobody has drawn it.
+        for east in (0, 15):
+            self.way([(0, east), (2000, east)], oneway="yes")
+        self.way([(2000, 0), (4000, 0)], oneway="yes")
+        self.lay(row([(0, 0), (4000, 0)], 60, 60, "motorbikes"))
+        self.assertEqual([(road[5], road[0], road[1]) for road in self.roads()], [((0, 15), 60, 0), ((2000, 0), 0, 60)])
+        self.assertEqual([road[3] for road in self.roads()], [0, 0])
+
     def test_no_number_where_motorbikes_may_not_ride(self):
         self.way([(0, 0), (2000, 0)], oneway="yes", motorcycle="no")
         self.lay(row([(0, 0), (2000, 0)], 80, 60))
@@ -327,6 +336,7 @@ class MapComesFirstTests(LimitsTestCase):
         agree_and_differ = {"cars": [1.0, 2.0], "motorbikes": [1.0, 2.0]}
         self.assertEqual(report["compared_with_the_map"], {"by_list": {"tphcm-1": agree_and_differ},
                                                            "by_year": {"2024": agree_and_differ}})
+        self.assertEqual([report["by_row"]["tphcm-1/1"][key] for key in ("agree_km", "differ_km")], [2.0, 4.0])
         self.assertEqual(len(report["differ_from_the_map"]), 2)
         self.assertRegex(report["differ_from_the_map"][0],
                          r"^tphcm-1/1, .*, cars: published 60, map 80: 10\.8\d+, 106\.7\d+, 2\.00 km$")

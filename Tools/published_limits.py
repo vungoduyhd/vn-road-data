@@ -16,9 +16,9 @@ and tells which part of which way gets which number.
     the same name in another town.
   * Links, service roads and small streets never get a number, a road beside the road
     ("song hanh", "duong gom") only when the row names it.
-  * Where the motorbikes have lines of their own beside the big lanes, a number for
-    "motorbikes" goes onto those and one for "cars" onto the others. Elsewhere both
-    go onto the road itself, each for its vehicle.
+  * Where the motorbikes have lines of their own beside the big lanes, a row for the
+    lanes of the motorbikes counts on those and a row for the lanes of the cars on the
+    others. Elsewhere both count on the road itself, each for its own vehicle alone.
   * A row that finds no road, more than 60 km of it or a road with large holes is left
     out and named, and so is a number that no sign has.
 
@@ -556,7 +556,7 @@ def lanes_of(roads):
 
 
 def roads_of(row, index):
-    """[(road, from metre, to metre)] for a row, and the metres of the road. Raises NoRoad."""
+    """[(road, from metre, to metre, vehicles)] for a row, and the metres of the road. Raises NoRoad."""
     known = {}
     for key in row.keys:
         for road in index.get(key, ()):
@@ -598,11 +598,17 @@ def roads_of(row, index):
                      if lanes.get(road.way_id) != "motorbikes")
     if length > MAX_ROW_M:
         raise NoRoad("the road is %.0f km long" % (length / 1000.0))
-    if row.lanes != "all":
-        parts = [part for part in parts if lanes.get(part[0].way_id, row.lanes) == row.lanes]
-    if not parts:
-        raise NoRoad("no road of this name between its ends")
-    return parts, length
+    found = []
+    for road, start, end in parts:
+        mine = lanes.get(road.way_id)
+        # What the list says of cars in the outer lane is not for the middle of a road that is drawn as one line.
+        vehicles = VEHICLES if row.lanes == "all" or mine == row.lanes else (row.lanes,) if mine is None else ()
+        vehicles = [vehicle for vehicle in vehicles if vehicle in row.number]
+        if vehicles:
+            found.append((road, start, end, vehicles))
+    if not found:
+        raise NoRoad("no road of this name between its ends has these lanes")
+    return found, length
 
 
 # --------------------------------------------------------------------------
@@ -642,7 +648,7 @@ class Published(object):
         for road, keys in roads_with_keys:
             for key in keys & self.wanted:
                 index.setdefault(key, []).append(road)
-        parts = {}               # way id: (road, [(from, to, row, metres of the row)])
+        parts = {}               # way id: (road, [(from, to, row, metres of the row, vehicles)])
         by_row = {}
         asked = 0
         for row in self.rows:
@@ -660,9 +666,9 @@ class Published(object):
                 continue
             self.found += 1
             by_row[row.source] = {"road": row.names[0], "stretch": row.stretch, "km": round(length / 1000.0, 2),
-                                  "new_km_cars": 0.0, "new_km_motorbikes": 0.0}
-            for road, start, end in found:
-                parts.setdefault(road.way_id, (road, []))[1].append((start, end, row, length))
+                                  "new_km_cars": 0.0, "new_km_motorbikes": 0.0, "agree_km": 0.0, "differ_km": 0.0}
+            for road, start, end, vehicles in found:
+                parts.setdefault(road.way_id, (road, []))[1].append((start, end, row, length, vehicles))
         self.compared = {"by_list": {}, "by_year": {}}
         self.differ = {}
         for way_id in sorted(parts):
@@ -678,12 +684,12 @@ class Published(object):
             for vehicle in counts:
                 counts[vehicle] = [round(value / 1000.0, 2) for value in counts[vehicle]]
         for row in by_row.values():
-            for key in ("new_km_cars", "new_km_motorbikes"):
+            for key in ("new_km_cars", "new_km_motorbikes", "agree_km", "differ_km"):
                 row[key] = round(row[key], 2)
 
     def _cut_up(self, way_id, road, parts, by_row):
         """Cuts a way where a row begins or ends, and gives every piece its numbers."""
-        marks = sorted(set([0.0, road.length] + [metre for start, end, _, _ in parts for metre in (start, end)]))
+        marks = sorted(set([0.0, road.length] + [metre for part in parts for metre in part[:2]]))
         # Less than a metre is an edge that was found twice.
         marks = [mark for index, mark in enumerate(marks) if index == 0 or mark - marks[index - 1] >= 1.0]
         marks[-1] = road.length
@@ -693,12 +699,14 @@ class Published(object):
             numbers = {"cars": 0, "motorbikes": 0}
             for vehicle in VEHICLES:
                 # The newer row counts, of the same day the one for the shorter stretch: it is the exception.
-                rows = sorted(((row.since, -length, row.source, row) for a, b, row, length in parts
-                               if a <= middle <= b and vehicle in row.number), key=lambda item: item[:3])
+                rows = sorted(((row.since, -length, row.source, row) for a, b, row, length, vehicles in parts
+                               if a <= middle <= b and vehicle in vehicles), key=lambda item: item[:3])
                 mine = road.number_of_the_map(vehicle)
                 for _, _, _, row in rows:
                     if mine:
                         self._compare(row, vehicle, mine, end - start, cut(road.points, start, end))
+                        by_row[row.source]["agree_km" if mine == row.number[vehicle] else "differ_km"] += (
+                            end - start) / 1000.0
                 if rows and not mine and not (vehicle == "motorbikes" and road.closed):
                     row = rows[-1][3]
                     numbers[vehicle] = row.number[vehicle]
