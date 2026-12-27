@@ -983,7 +983,7 @@ OWN_SIGNS_M = 1000               # so many metres have to have one
 OWN_SHARE = 0.8                  # and so many of these metres have to say the same
 
 
-def follow_own_signs(roads):
+def follow_own_signs(roads, reported=()):
     """A piece without a sign takes the number that the signs say on the rest of the road close by, as the better guess.
 
     On roads with a median they are right on nine kilometres in ten where the law would have said another number (each posted way
@@ -1013,7 +1013,9 @@ def follow_own_signs(roads):
             total = sum(signs.values())
             if total >= OWN_SIGNS_M:
                 number = max(sorted(signs), key=signs.get)
-                if signs[number] >= OWN_SHARE * total:
+                # Where somebody reports a median the road has been widened, and the signs in the map may be those of the old one.
+                widened = number <= 50 and any(item.median and item.is_about(roads[index]) and item.covers(middles[index]) for item in reported)
+                if signs[number] >= OWN_SHARE * total and not widened:
                     found.append((roads[index], medians[index], number))
     for road, median, number in found:
         if median and number <= 50:
@@ -1477,7 +1479,7 @@ def work_out(country, note=lambda text: None, reported=()):
     smooth_medians(strokes, roads)
     mark_zones(strokes, roads, Centres(country.places))
     note("zones")
-    follow_own_signs(roads)
+    follow_own_signs(roads, reported)
     follow_the_road(roads)
     note("links and roundabouts")
     rest = find_strokes(roads, lambda road: road.takes_over and not road.flags & base.F_EXPRESSWAY)

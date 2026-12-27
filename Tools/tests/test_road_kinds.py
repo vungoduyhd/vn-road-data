@@ -512,9 +512,10 @@ class Zones(unittest.TestCase):
 
 class SignsOfTheSameRoad(unittest.TestCase):
 
-    def kind(self, posted, town=True, first=0, metres=2000, other=0, name="Nguyễn Văn Linh", lanes=2, own=0, north=FAR):
+    def kind(self, posted, town=True, first=0, metres=2000, other=0, name="Nguyễn Văn Linh", lanes=2, own=0, north=FAR, reported=()):
         """The kind of a kilometre without a sign on a road whose signs stand from first on."""
         area = Map()
+        area.reported = reported
         if town:
             area.town(-1000, 20000, -1500, FAR + 1500)
         more = dict(oneway=1 if lanes else 0, lanes=lanes)
@@ -544,6 +545,11 @@ class SignsOfTheSameRoad(unittest.TestCase):
         # They have a lane and a number of their own there, and the map only has the one of the cars.
         for posted, expected in ((80, (2, 1)), (60, (2, 1)), (50, (1, 0))):
             self.assertEqual(self.kind(posted, north=0), [expected], posted)
+
+    def test_a_road_that_has_got_a_median_does_not_keep_the_signs_of_the_narrow_one(self):
+        for median, name, expected in ((1, "Nguyễn Văn Linh", (2, 1)), (0, "Nguyễn Văn Linh", (1, 0)), (1, "Nguyễn Hữu Thọ", (1, 0))):
+            reported = [kinds.Reported(name, at(0, FAR), at(3000, FAR), 0.0, median)]
+            self.assertEqual(self.kind(50, reported=reported), [expected], (median, name))
 
     def test_a_posted_road_keeps_the_kind_by_the_law(self):
         # Or nobody could see any more how good the law is.
