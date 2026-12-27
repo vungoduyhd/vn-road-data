@@ -32,4 +32,7 @@ xz -T0 -6 -k -c "$work/road_base.txt" > "$out/road_base.txt.xz"
 if [ -f "$tools/road_kinds.py" ]; then
   python3 -X utf8 -B "$tools/road_kinds.py" "$work/road_base.txt" "$out"
 fi
+if [ -f "$tools/road_forks.py" ]; then
+  python3 -X utf8 -B "$tools/road_forks.py" "$work/road_base.txt" "$out/vn.wnforks"
+fi
 ls -l "$out"
