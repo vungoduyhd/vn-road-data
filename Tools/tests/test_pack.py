@@ -285,6 +285,35 @@ class WayTests(PackTestCase):
             self.assertEqual(line.split()[1] if line else None, expected,
                              value)
 
+    def test_limits_of_one_kind_of_vehicle(self):
+        """Nobody gets the number of the others as his own. The app shows a
+        motorbike nothing where the lanes are 100 more."""
+        cars, bikes = "maxspeed:motorcar", "maxspeed:motorcycle"
+        one_way = {"oneway": "yes"}
+        for tags, expected in (
+                ({cars: "80", bikes: "70"}, ["80", "70", "2"]),
+                ({cars: "80"}, ["80", "0", "102"]),
+                ({bikes: "50"}, ["0", "50", "2"]),
+                ({cars: "80", "motorcycle": "no"}, ["80", "0", "102"]),
+                ({cars: "80", bikes: "none"}, ["80", "0", "102"]),
+                ({"maxspeed": "none", cars: "80"}, ["80", "0", "102"]),
+                ({"maxspeed": "60", cars: "none"}, ["60", "0", "2"]),
+                # The plain number is for all the others.
+                ({"maxspeed": "60", cars: "80"}, ["80", "60", "2"]),
+                ({"maxspeed": "60", cars: "60"}, ["60", "0", "2"]),
+                ({"maxspeed": "60", cars: "80", bikes: "50"},
+                 ["80", "50", "2"]),
+                ({"maxspeed": "60", cars: "80", "motorcycle": "no"},
+                 ["80", "0", "102"]),
+                # A motorbike may not go 80 where two directions share a road.
+                ({"maxspeed": "80", cars: "90"}, ["90", "0", "102"]),
+                (dict(one_way, maxspeed="80", **{cars: "90"}),
+                 ["90", "80", "2"])):
+            line = self.way_line(dict(tags, highway="primary", lanes="2"))
+            fields = line.split() if line else [""] * 5
+            self.assertEqual(fields[1:3] + fields[4:5], expected, tags)
+        self.assertIsNone(self.way_line({"highway": "primary", cars: "no"}))
+
     def test_lanes_and_classes(self):
         for value, expected in (("1", "1"), ("2", "2"), ("12", "12"),
                                 ("13", "0"), ("2.5", "0"), ("0", "0"),

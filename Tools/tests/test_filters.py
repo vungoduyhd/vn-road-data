@@ -40,23 +40,26 @@ class FilterTextTests(PackTestCase):
             'out skel qt;\n'))
         self.assertEqual(
             builder.way_query(("trunk", "trunk_link"), (6.0, 102.0, 16.5, 118.0)),
-            HEAD + 'way["highway"~"^(trunk|trunk_link)$"]["maxspeed"]'
-                   '(area.vn)(6,102,16.5,118);\n'
-                   'out tags geom qt;\n')
+            HEAD + "(\n%s);\nout tags geom qt;\n" % "".join(
+                '  way["highway"~"^(trunk|trunk_link)$"]["%s"]'
+                '(area.vn)(6,102,16.5,118);\n' % key
+                for key in ("maxspeed", "maxspeed:motorcar",
+                            "maxspeed:motorcycle")))
 
     def test_the_osmium_expressions(self):
         expected = ["n/highway=traffic_signals", "n/railway=level_crossing",
                     "n/barrier=toll_booth", "n/highway=speed_camera",
                     "n/highway=stop", "n/surveillance:zone=traffic",
                     "n/traffic_sign", "n/traffic_calming", "n/hazard",
-                    "w/maxspeed", "r/type=enforcement"]
+                    "w/maxspeed", "w/maxspeed:motorcar",
+                    "w/maxspeed:motorcycle", "r/type=enforcement"]
         code, text = self.run_builder("--print-osmium-filters")
         self.assertEqual((code, text), (0, "\n".join(expected) + "\n"))
 
     def test_what_is_kept_from_hour_to_hour_is_more_than_the_pack_takes(self):
         kept = builder.osmium_road_filters()
         for expression in builder.osmium_filters():
-            if expression != "w/maxspeed":
+            if not expression.startswith("w/maxspeed"):
                 self.assertIn(expression, kept)
         for name in builder.HIGHWAY_CLASSES:
             self.assertTrue(osmium_selects(kept, "way", {"highway": name}))
@@ -70,8 +73,8 @@ class FilterTextTests(PackTestCase):
     def test_no_character_that_osmium_would_misread(self):
         # The manual: there is no way to escape "=", "*" and ",". A "#" starts
         # a comment, "!" before "=" negates, the first "/" ends the type.
-        rules = builder.NODE_RULES + (builder.speed_way_rule(),
-                                      builder.ENFORCEMENT_RULE)
+        rules = (builder.NODE_RULES + builder.speed_way_rules()
+                 + (builder.ENFORCEMENT_RULE,))
         for key, wanted in itertools.chain(*rules):
             values = wanted if isinstance(wanted, tuple) else (wanted or "x",)
             for text in (key,) + values:
@@ -92,8 +95,8 @@ class SameSelectionTests(PackTestCase):
         """Every rule met, every condition broken in turn, and mixtures."""
         yield {}
         yield {"name": "x"}
-        rules = builder.NODE_RULES + (builder.speed_way_rule(),
-                                      builder.ENFORCEMENT_RULE)
+        rules = (builder.NODE_RULES + builder.speed_way_rules()
+                 + (builder.ENFORCEMENT_RULE,))
         singles = []
         for rule in rules:
             choices = []

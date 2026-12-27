@@ -214,8 +214,11 @@ as OpenStreetMap has it. heading is only there for a camera of the police that
 watches one direction of travel, and it is that direction, 0..359. expressway is
 1 for a point that stands on an expressway where motorbikes may not ride: it is
 for cars alone, and the heading before it is -1. (A reader of version 1 leaves
-alone what follows the direction.) lanes is 0 for unknown, and
-100 more on a road where motorbikes may not ride: its limit is not for them. An
+alone what follows the direction.) maxspeed is the limit of a road for cars, 0
+when the map has one for motorbikes alone. maxspeedMotorcycle is the one for
+motorbikes where it is another one, else 0. lanes is 0 for unknown, and
+100 more on a road whose limit is not for motorbikes: they may not ride there,
+or the map has a limit for cars alone. An
 older reader sees no more than an odd number of lanes. The polyline is a Google
 encoded polyline with precision 5 and is written raw as the last field. P lines
 are sorted by kind, lat5, lon5; W lines by minLat5, minLon5. When cameras of the
@@ -311,7 +314,9 @@ HIGHWAY_CLASSES = (
 )
 CLASS_INDEX = dict((name, index) for index, name in enumerate(HIGHWAY_CLASSES))
 EXPRESSWAY_CLASSES = ("motorway", "motorway_link")
-CLOSED_TO_MOTORBIKES = 100       # added to the lanes of such a road
+CLOSED_TO_MOTORBIKES = 100       # added to the lanes of such a road, and of
+                                 # one that has a limit for cars alone
+SPEED_KEYS = ("maxspeed", "maxspeed:motorcar", "maxspeed:motorcycle")
 
 # (group name, highway values, cells). One query per group and cell.
 WAY_PLAN = (
@@ -355,9 +360,11 @@ NODE_RULES = JUNCTION_NODE_RULES + ALERT_NODE_RULES
 ENFORCEMENT_RULE = (("type", "enforcement"),)
 
 
-def speed_way_rule(classes=HIGHWAY_CLASSES):
-    """The rule for roads of the given classes with a posted limit."""
-    return (("highway", tuple(classes)), ("maxspeed", None))
+def speed_way_rules(classes=HIGHWAY_CLASSES):
+    """The rules for roads of the given classes with a posted limit, be it for
+    all, for cars alone or for motorbikes alone."""
+    return tuple((("highway", tuple(classes)), (key, None))
+                 for key in SPEED_KEYS)
 
 
 KINDS = (
@@ -399,6 +406,8 @@ CAMERA_KINDS = ("trafficCamera", "redLightCamera", "speedCamera",
 OFFICIAL_DEDUPE_M = 40.0         # one place, one camera
 SPEED_MIN_KMH = 5
 SPEED_MAX_KMH = 120
+TWO_WAY_CARS_KMH = 80            # so fast may cars go on a road with two
+                                 # directions, and motorbikes may not
 EARTH_RADIUS_M = 6371008.8
 ATTRIBUTION = ("(c) OpenStreetMap contributors, ODbL 1.0, "
                "openstreetmap.org/copyright")
@@ -569,8 +578,8 @@ def osmium_filter(object_type, rule):
 def osmium_filters():
     """Every expression that osmium needs to select what the pack needs."""
     return ([osmium_filter("n", rule) for rule in NODE_RULES]
-            + [osmium_filter("w", speed_way_rule()),
-               osmium_filter("r", ENFORCEMENT_RULE)])
+            + [osmium_filter("w", rule) for rule in speed_way_rules()]
+            + [osmium_filter("r", ENFORCEMENT_RULE)])
 
 
 def osmium_road_filters():
@@ -657,6 +666,28 @@ def parse_lanes(raw):
         return 0
     lanes = int(text)
     return lanes if 1 <= lanes <= 12 else 0
+
+
+def limits_of(tags):
+    """The limits of a road as (for cars, for motorbikes, not for motorbikes).
+
+    The second one is 0 when motorbikes have no number of their own. Then the
+    first one counts for them as well, unless the third value is True. Both
+    are 0 when the road has no limit that can be used.
+    """
+    plain, cars, bikes = (parse_speed(tags.get(key))[0] or 0
+                          for key in SPEED_KEYS)
+    if bikes:
+        return cars or plain, bikes, False
+    if closed_to_motorbikes(tags):
+        return cars or plain, 0, True
+    if not cars or cars == plain:
+        return cars or plain, 0, False
+    # The plain number is for all the others. The app lowers it for motorbikes
+    # on a road with two directions, but not one that is their own.
+    if plain and (parse_oneway(tags)[0] or plain < TWO_WAY_CARS_KMH):
+        return cars, plain, False
+    return cars, 0, True
 
 
 def closed_to_motorbikes(tags):
@@ -1578,7 +1609,7 @@ class OsmFile(object):
             self.deleted += 1
             return
         tags = element_tags(element)
-        if rule_matches(speed_way_rule(), tags):
+        if any(rule_matches(rule, tags) for rule in speed_way_rules()):
             self.ways.append((way_id, tags,
                               [int(child.get("ref")) for child in element
                                if child.tag == "nd"]))
@@ -1677,16 +1708,14 @@ def points_queries():
 
 
 def way_query(classes, cell):
-    """Ways of the given highway classes with maxspeed inside one cell."""
-    return QUERY_HEAD + (
-        'way%s(area.vn)(%s);\n'
-        'out tags geom qt;\n' % (overpass_filter(speed_way_rule(classes)),
-                                 fmt_cell(cell))
-    )
+    """Ways of the given highway classes with a limit inside one cell."""
+    return QUERY_HEAD + "(\n%s);\nout tags geom qt;\n" % "".join(
+        "  way%s(area.vn)(%s);\n" % (overpass_filter(rule), fmt_cell(cell))
+        for rule in speed_way_rules(classes))
 
 
 def check_query():
-    """Server side count of maxspeed ways per highway value (tiny answer).
+    """Server side count of ways with a limit per highway value (tiny answer).
 
     The first block counts the whole Vietnam area, the second one only what
     lies inside VN_BOX. Equal numbers prove that the latitude bands miss
@@ -1701,7 +1730,8 @@ def check_query():
         '}\n'
     )
     return QUERY_HEAD + (
-        'way["highway"]["maxspeed"](area.vn)->.all;\n'
+        '(%s)->.all;\n' % "".join(
+            'way["highway"]["%s"](area.vn);' % key for key in SPEED_KEYS) +
         'way.all;\n'
         + block % "all"
         + 'way.all(%s);\n' % fmt_cell(VN_BOX)
@@ -2161,10 +2191,12 @@ class WayCollector(object):
         if highway not in CLASS_INDEX:
             self._skip("highway class not in the pack", highway)
             return
-        raw_speed = tags.get("maxspeed")
-        speed, reason = parse_speed(raw_speed)
-        if speed is None:
-            self._skip("maxspeed " + reason, raw_speed)
+        speed, moto, is_for_cars = limits_of(tags)
+        if not (speed or moto):
+            key = next((key for key in SPEED_KEYS if key in tags),
+                       SPEED_KEYS[0])
+            self._skip("maxspeed " + parse_speed(tags.get(key))[1],
+                       tags.get(key))
             return
         points = []
         for vertex in el.get("geometry") or ():
@@ -2188,9 +2220,8 @@ class WayCollector(object):
         if reverse:
             points.reverse()
             self.reversed += 1
-        moto = parse_speed(tags.get("maxspeed:motorcycle"))[0] or 0
         lanes = parse_lanes(tags.get("lanes"))
-        if closed_to_motorbikes(tags):
+        if is_for_cars:
             lanes += CLOSED_TO_MOTORBIKES
         zone = parse_zone(tags.get("maxspeed:type"))
         polyline = polyline_encode(points)
@@ -2202,7 +2233,7 @@ class WayCollector(object):
             min_lat, min_lon, max_lat, max_lon, polyline)
         self.records.append((min_lat, min_lon, max_lat, max_lon, line))
         self.vertex_count[line] = len(points)
-        if "mph" in str(raw_speed).lower():
+        if any("mph" in tags.get(key, "").lower() for key in SPEED_KEYS):
             self.mph_converted += 1
 
     def build(self):
@@ -2222,11 +2253,15 @@ class WayCollector(object):
         oneway = 0
         with_lanes = 0
         closed = 0
+        for_motorbikes = 0
         for rec in unique:
             fields = rec[4].split(" ", 7)
             speed, moto, one, lanes, zone, index = [int(v) for v in fields[1:7]]
             bump(written_by_class, HIGHWAY_CLASSES[index])
-            bump(histogram, speed)
+            if speed:
+                bump(histogram, speed)
+            else:
+                for_motorbikes += 1
             if moto:
                 bump(motorcycle, moto)
             oneway += one
@@ -2252,7 +2287,8 @@ class WayCollector(object):
             "vertices": vertices,
             "oneway": oneway,
             "with_lanes": with_lanes,
-            "closed_to_motorbikes": closed,
+            "limit_not_for_motorbikes": closed,
+            "limit_for_motorbikes_alone": for_motorbikes,
             "zone_urban": zones[1],
             "zone_rural": zones[2],
             "raw_reversed_because_oneway_minus_1": self.reversed,
@@ -2490,8 +2526,10 @@ def self_check(blob, expect_points, expect_ways):
                     raise ValueError("bad W line")
                 numbers = [int(v) for v in fields[1:11]]
                 speed, moto, oneway, lanes, zone, klass = numbers[:6]
-                if not (SPEED_MIN_KMH <= speed <= SPEED_MAX_KMH
-                        and (moto == 0 or SPEED_MIN_KMH <= moto <= SPEED_MAX_KMH)
+                if not (all(limit == 0
+                            or SPEED_MIN_KMH <= limit <= SPEED_MAX_KMH
+                            for limit in (speed, moto))
+                        and (speed or moto)
                         and oneway in (0, 1)
                         and 0 <= lanes < 2 * CLOSED_TO_MOTORBIKES
                         and lanes % CLOSED_TO_MOTORBIKES <= 12
