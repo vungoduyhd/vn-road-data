@@ -212,9 +212,11 @@ exactly one space:
     W <maxspeed> <maxspeedMotorcycle> <oneway> <lanes> <zone> <class> <minLat5> <minLon5> <maxLat5> <maxLon5> <polyline>
     T <kind> <lat5> <lon5> <heading> <turned> <metres> <who> <hours>
 
-A trafficLight is the middle of a junction with lights. A wide junction has
-several of them, so that every light of the map has one within 20 m: the app
-counts a light within 20 m of the ridden line.
+A trafficLight is the middle of a junction with lights. The app counts a light
+within 20 m of the ridden line, so a wide junction has more of them: every
+light of the map lies within 20 m of one. The middle is there as well. Without
+it the first and the last light on the way through would lie too far from each
+other, and the app would take them for two junctions.
 
 lat5, lon5 and the way bounds are round(degrees * 100000). limit is km/h with
 0 = unknown, direction is 0..359 with -1 = unknown: the way the object faces,
@@ -2084,14 +2086,14 @@ class PointCollector(object):
             stats["diameter_cap_m"] = cap_m
             clustering[kind] = stats
             for lat, lon, members, _ in clusters:
-                places = [(lat, lon)]
-                if (kind == "trafficLight"
-                        and reach_of(members) > LIGHT_REACH_M):
+                points.append((kind, e5(lat), e5(lon), 0, -1))
+                far = [node for node in members if kind == "trafficLight"
+                       and distance_m(lat, lon, *node) > LIGHT_REACH_M]
+                if far:
                     bump(stats, "clusters_with_several_points")
-                    places = [middle_of(group) for group in
-                              small_groups(members, LIGHT_REACH_M)]
-                points += [(kind, e5(lat), e5(lon), 0, -1)
-                           for lat, lon in places]
+                for group in small_groups(far, LIGHT_REACH_M):
+                    lat, lon = middle_of(group)
+                    points.append((kind, e5(lat), e5(lon), 0, -1))
 
         # Level crossings are written one per node. This only reports how
         # many would merge if the app chose to group double track crossings.

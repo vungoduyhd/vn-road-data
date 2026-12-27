@@ -112,6 +112,17 @@ class PointTests(PackTestCase):
             self.assertLess(min(builder.distance_m(*signal, *light)
                                 for light in lights), 20.0)
 
+    def test_a_wide_junction_stays_one(self):
+        """The app joins lights that follow each other within 40 m, and the
+        two stop lines are 44 m apart."""
+        osm = OsmXml()
+        for number, north in enumerate((0, 44), 1):
+            osm.node(number, 21.0 + north / DEGREE_M, 105.8,
+                     {"highway": "traffic_signals"})
+        self.assertEqual(self.points_of(osm), [
+            "P trafficLight %d 10580000 0 -1" % lat
+            for lat in (2100000, 2100020, 2100040)])
+
     def test_a_node_that_is_a_light_and_something_else(self):
         for value in ("traffic_signals;crossing", "crossing; traffic_signals"):
             osm = OsmXml()
