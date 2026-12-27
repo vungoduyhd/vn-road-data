@@ -18,8 +18,8 @@ of build_vn_pack.py describes. The days and the name of the road stay out.
 Strangers have written what is in the list, so nothing is taken on trust:
   * A line with a wrong field is left out, the others count.
   * What is no list at all (a page that says sorry, for example), what has over
-    20,000 lines, or suddenly ten times as many as an hour ago, is not taken.
-    The list of the hour before stays then, for up to 14 days.
+    20,000 lines, or suddenly ten times as many as any list of the last 14 days,
+    is not taken. The list of the hour before stays then, for up to 14 days.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
 The log of the job is public. It says how many signs were left out and why, but
@@ -56,7 +56,8 @@ CREDIT = (" M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
 MOST_LINES = 20000
 MANY_LINES = 500                 # up to here a list may grow at any speed
 MOST_GROWTH = 10
-KEEP_S = 14 * 86400              # so long the last good list stands in
+KEEP_S = 14 * 86400              # so long the last good list stands in, and
+                                 # so long the job knows how long lists were
 KEPT = "signs.tsv"               # its name in the folder with the roads
 
 USER_AGENT = "vn-pack-builder/1.0"
@@ -80,7 +81,8 @@ ROADS = frozenset((
 _WHOLE_RE = re.compile(r"0|[1-9][0-9]{0,8}")
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_FETCHED_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n")
+_KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n"
+                      rb"# ([0-9]{1,9}) lines at ([0-9]{1,12})\n")
 
 
 class NotAList(ValueError):
@@ -224,14 +226,22 @@ def _fetch_once(address):
 
 
 def kept_list(path, now):
-    """(number of lines, when it was fetched) of the last good list, None when
-    there is none, or none that is young enough."""
+    """(when it was fetched, (lines, when) of the longest list of the last 14
+    days) for the last good list, None without one that is young enough.
+
+    A list may be empty for an hour and whole again in the next one. Compared
+    with the empty one alone the whole one would look like a flood, and the
+    signs would be gone for 14 days.
+    """
     try:
         with open(path, "rb") as handle:
             blob = handle.read()
-        fetched = int(_FETCHED_RE.match(blob).group(1))
-        return ((len(lines_of(blob)), fetched) if now - fetched <= KEEP_S
-                else None)
+        fetched, *longest = map(int, _KEPT_RE.match(blob).groups())
+        if now - fetched > KEEP_S:
+            return None
+        return fetched, max(mark for mark in (
+            (len(lines_of(blob)), fetched), tuple(longest))
+            if now - mark[1] <= KEEP_S)
     except (OSError, AttributeError, NotAList):
         return None
 
@@ -250,13 +260,15 @@ def newest_list(folder, address, now, say, any_number=False):
         blob = fetch(address)
         read_list(blob, time.strftime("%Y-%m-%d"))
         count = len(lines_of(blob))
+        longest = kept[1] if kept is not None else (0, now)
         if (kept is not None and not any_number and count > MANY_LINES
-                and count >= MOST_GROWTH * kept[0]):
-            raise NotAList("it has %d lines, the last one had %d" % (
-                count, kept[0]))
+                and count >= MOST_GROWTH * longest[0]):
+            raise NotAList("it has %d lines, no list of the last 14 days had "
+                           "over %d" % (count, longest[0]))
         head, rest = blob.split(b"\n", 1) if b"\n" in blob else (blob, b"")
         with open(path + ".part", "wb") as handle:
-            handle.write(b"%s\n# fetched %d\n%s" % (head, now, rest))
+            handle.write(b"%s\n# fetched %d\n# %d lines at %d\n%s" % (
+                (head, now) + max(longest, (count, int(now))) + (rest,)))
         os.replace(path + ".part", path)
         return path
     except (OSError, NotAList) as problem:
@@ -266,7 +278,7 @@ def newest_list(folder, address, now, say, any_number=False):
                 os.remove(path)     # too old, or damaged
             return None
         say("the signs of riders are the ones of %s: %s" % (time.strftime(
-            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(kept[1])), problem))
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(kept[0])), problem))
         return path
 
 

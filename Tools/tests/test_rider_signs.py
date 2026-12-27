@@ -615,7 +615,8 @@ class ServerTests(HourTestCase):
                 (listing("limit 50"), "none of its 1 lines"),
                 (listing("#" * 2000000), "over 2000000 bytes"),
                 (test_hourly.Slow(whole, 0.2), "too slow"),
-                (flood, "it has 501 lines, the last one had 1")), 1):
+                (flood, "it has 501 lines, no list of the last 14 days had "
+                        "over 1")), 1):
             self.server.files["/v1/signs.tsv"] = answer
             self.server.asked.clear()
             self.assertEqual(self.run_at(hour), signs, reason)
@@ -654,17 +655,47 @@ class ServerTests(HourTestCase):
 
     def test_a_flood_waits_for_somebody_who_looks(self):
         lines = [line((1077250, 10669550 + number)) for number in range(501)]
-        self.hand_out(*lines[:51])
-        self.assertEqual(len(self.run_at(0)), 51)
-        self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(1)), 501, "not even ten times")
         self.hand_out(*lines[:50])
-        self.assertEqual(len(self.run_at(2)), 50)
+        self.assertEqual(len(self.run_at(0)), 50)
         self.hand_out(*lines)
-        self.assertEqual(len(self.run_at(3)), 50)
-        self.assertIn("it has 501 lines, the last one had 50", self.text)
-        self.assertEqual(len(self.run_at(4, "--accept-loss", by="hand")), 501)
-        self.assertEqual(len(self.run_at(5)), 501)
+        self.assertEqual(len(self.run_at(1)), 50)
+        self.assertIn("it has 501 lines, no list of the last 14 days had over "
+                      "50", self.text)
+        self.hand_out(*lines[:51])
+        self.assertEqual(len(self.run_at(2)), 51)
+        self.hand_out(*lines)
+        self.assertEqual(len(self.run_at(3)), 501, "not even ten times")
+        os.remove(os.path.join(self.path("work"), "signs.tsv"))
+        self.hand_out(*lines[:50])
+        self.assertEqual(len(self.run_at(4)), 50)
+        self.hand_out(*lines)
+        self.assertEqual(len(self.run_at(5)), 50)
+        self.assertEqual(len(self.run_at(6, "--accept-loss", by="hand")), 501)
+        self.assertEqual(len(self.run_at(7)), 501)
+
+    def test_an_empty_hour_does_not_lock_the_signs_out(self):
+        """The server has nothing for an hour, or lost most of it, and then all
+        is there again. That is no flood."""
+        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        for few in (0, 50):
+            for hour, count in enumerate((501, few, few, 501)):
+                self.hand_out(*lines[:count])
+                self.assertEqual(len(self.run_at(hour)), count, (few, hour))
+                self.assertNotIn("::warning::", self.text)
+
+    def test_how_long_a_long_list_is_remembered(self):
+        """For 14 days, whatever came after it."""
+        path = self.path("signs.tsv")
+        lines = [line((1077250, 10669550 + number)) for number in range(501)]
+        for last, expected in ((14, 501), (14.1, 3)):
+            for day, count in ((0, 501), (7, 3), (13, 3), (last, 501)):
+                self.hand_out(*lines[:count])
+                rider_signs.newest_list(self.folder, self.address,
+                                        day * 86400, lambda text: None)
+            with open(path, "rb") as handle:
+                self.assertEqual(len(rider_signs.lines_of(handle.read())),
+                                 expected, last)
+            os.remove(path)
 
     def test_a_trouble_with_the_signs_alone(self):
         """The pack comes without them then, and the next one has them."""

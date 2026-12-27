@@ -29,7 +29,7 @@ One run does this:
    rider_signs.py. They may come and go: whatever happens to that server or to
    its list, the rest of the pack is published. DIR/signs.tsv holds the last
    good list, which stands in for up to 14 days. A list that is ten times as
-   long as an hour ago waits for a run by hand with --accept-loss.
+   long as any in these 14 days waits for a run by hand with --accept-loss.
 4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
