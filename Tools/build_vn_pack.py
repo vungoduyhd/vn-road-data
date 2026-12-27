@@ -305,7 +305,8 @@ pack when there are more. A line with another letter it leaves alone.
 T lines are sorted by kind, lat5, lon5. turn_signs.py tells what is left out.
 
 An S line is a sign that riders of NaviTap have written down while they passed
-it. They have said yes to that, and nothing here leads back to one of them.
+it. They have said yes to that. It names nobody and no day, see rider_signs.py
+for what the packs of two days tell all the same.
   * kind is 0 for a limit, 1 where a built up area begins, 2 where it ends, kmh
     the number on the sign, 0 for the last two.
   * lat5, lon5 is the place of the sign, heading the direction of travel, 0..359,

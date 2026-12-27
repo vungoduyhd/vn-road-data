@@ -14,8 +14,10 @@ kind is limit, town (a built up area begins) or townEnd, kmh the number on the
 sign, 0 for the other two. vehicle tells for whom riders have read a limit,
 motorbike or car. The other two count for all. reports is the number of days on
 which somebody has sent this sign, and it is in the list from the next day on.
-So the list does not tell on which day a rider was out. This makes the S lines
-of the pack out of it, which the head of build_vn_pack.py describes.
+There is no name and no day in it. But all signs of a day come in together, so
+whoever keeps the packs of two days sees which ones are new, and where few
+riders share, that is the way of one of them on the day before. This makes the
+S lines of the pack out of it, which the head of build_vn_pack.py describes.
 
 Strangers have written what is in the list, so nothing is taken on trust:
   * A line with a wrong field is left out, the others count.
