@@ -22,8 +22,9 @@ Strangers have written what is in the list, so nothing is taken on trust:
     is not taken. The list of the hour before stays then, for up to 14 days.
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
-The log of the job is public. It says how many signs were left out and why, but
-never where one of them stands.
+The log of the job is public. It says roughly how many signs were left out and
+why, but never where one of them stands, and nothing that tells the hour in
+which one came, see about().
 
 Python 3.12, standard library only.
 """
@@ -93,6 +94,19 @@ class NotAList(ValueError):
 # The list
 # --------------------------------------------------------------------------
 
+def about(count):
+    """A number of signs, as the log may tell it.
+
+    Everybody can read the logs of the last months. With the exact number they
+    say in which hour somebody has written down a sign, and the list says where
+    and on which day.
+    """
+    if count < 10:
+        return "under 10"
+    step = 10 ** (len(str(count)) - 1)
+    return "%d or more" % (count // step * step)
+
+
 def lines_of(blob):
     """The lines of a list with a sign in them, right or wrong."""
     lines = blob.split(b"\n")
@@ -100,7 +114,7 @@ def lines_of(blob):
         raise NotAList("it does not begin with \"%s\"" % HEAD)
     lines = [line for line in lines if line and not line.startswith(b"#")]
     if len(lines) > MOST_LINES:
-        raise NotAList("it has %d lines, over %d" % (len(lines), MOST_LINES))
+        raise NotAList("it has over %d lines" % MOST_LINES)
     return lines
 
 
@@ -263,8 +277,8 @@ def newest_list(folder, address, now, say, any_number=False):
         longest = kept[1] if kept is not None else (0, now)
         if (kept is not None and not any_number and count > MANY_LINES
                 and count >= MOST_GROWTH * longest[0]):
-            raise NotAList("it has %d lines, no list of the last 14 days had "
-                           "over %d" % (count, longest[0]))
+            raise NotAList("it has %s lines, no list of the last 14 days had "
+                           "over %d" % (about(count), longest[0]))
         head, rest = blob.split(b"\n", 1) if b"\n" in blob else (blob, b"")
         with open(path + ".part", "wb") as handle:
             handle.write(b"%s\n# fetched %d\n# %d lines at %d\n%s" % (
@@ -387,4 +401,5 @@ def signs_for_pack(path, sources, today):
                                    for road in roads_of(source)))
     if len(beside) < len(signs):
         left_out["beside no road that fits"] = len(signs) - len(beside)
-    return beside, {"written": len(beside), "left_out": left_out}
+    return beside, {"written": about(len(beside)), "left_out": {
+        reason: about(count) for reason, count in left_out.items()}}

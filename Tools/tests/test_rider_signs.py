@@ -9,6 +9,7 @@ import datetime
 import math
 import os
 import random
+import re
 import socket
 import time
 import unittest
@@ -164,7 +165,7 @@ class ListTests(unittest.TestCase):
         lines = [line((1000000 + number, 10669800))
                  for number in range(20001)]
         self.assertEqual(len(self.read(*lines[1:])[0]), 20000)
-        with self.assertRaisesRegex(rider_signs.NotAList, "20001 lines"):
+        with self.assertRaisesRegex(rider_signs.NotAList, "over 20000 lines"):
             self.read(*lines)
 
 
@@ -339,8 +340,9 @@ class PackTests(PackTestCase):
             without[:4] + [credit + ". " + CREDIT] + without[5:9]
             + ["H signs 2"] + without[9:-1] + signs + [""])
         self.assertEqual(self.summary(text)["rider_signs"], {
-            "written": 2, "left_out": {"a number that is none": 1,
-                                       "beside no road that fits": 1}})
+            "written": "under 10", "left_out": {
+                "a number that is none": "under 10",
+                "beside no road that fits": "under 10"}})
         # The name of the road and the days stay out of it.
         for word in ("L\u00ea L\u1ee3i", days_ago(40), days_ago(33)):
             self.assertNotIn(word.encode("utf-8"), self.read("new.wnpack"))
@@ -615,8 +617,8 @@ class ServerTests(HourTestCase):
                 (listing("limit 50"), "none of its 1 lines"),
                 (listing("#" * 2000000), "over 2000000 bytes"),
                 (test_hourly.Slow(whole, 0.2), "too slow"),
-                (flood, "it has 501 lines, no list of the last 14 days had "
-                        "over 1")), 1):
+                (flood, "it has 500 or more lines, no list of the last 14 "
+                        "days had over 1")), 1):
             self.server.files["/v1/signs.tsv"] = answer
             self.server.asked.clear()
             self.assertEqual(self.run_at(hour), signs, reason)
@@ -659,8 +661,8 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(0)), 50)
         self.hand_out(*lines)
         self.assertEqual(len(self.run_at(1)), 50)
-        self.assertIn("it has 501 lines, no list of the last 14 days had over "
-                      "50", self.text)
+        self.assertIn("it has 500 or more lines, no list of the last 14 days "
+                      "had over 50", self.text)
         self.hand_out(*lines[:51])
         self.assertEqual(len(self.run_at(2)), 51)
         self.hand_out(*lines)
@@ -738,6 +740,29 @@ class ServerTests(HourTestCase):
         self.run_at(0)
         for word in ("10669800", "10585420", "L\\xea", "77\\t"):
             self.assertNotIn(word, self.text)
+
+    def test_nobody_reads_in_the_log_when_a_sign_came(self):
+        """The logs of the last months stay on the page of the job. The last
+        two hours differ by one sign that counts, and by one across a road in
+        another part of the map."""
+        logs = []
+        for hour, count in enumerate((2, 2, 3)):
+            self.hand_out(*[line(kmh=20 + 10 * number)
+                            for number in range(count)],
+                          *[line((lat5, 10600100), heading=0) for lat5 in (
+                              1090000, 1060000, 1050000)[:count]])
+            self.assertEqual(len(self.run_at(hour)), count)
+            self.assertIn('"written": "under 10"', self.text)
+            logs.append([text for text in self.text.split("\n") if not re.match(
+                r'nothing new|published: |\s*"(bytes|sha256|bbox)"|wrote ',
+                text)])
+        self.assertEqual(logs[2], logs[1])
+
+    def test_a_number_for_the_log(self):
+        for count, expected in ((0, "under 10"), (9, "under 10"),
+                                (10, "10 or more"), (19, "10 or more"),
+                                (99, "90 or more"), (4999, "4000 or more")):
+            self.assertEqual(rider_signs.about(count), expected)
 
 
 if __name__ == "__main__":

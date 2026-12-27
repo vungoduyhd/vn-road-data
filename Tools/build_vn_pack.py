@@ -1714,7 +1714,7 @@ class OsmFile(object):
         self.megabytes = 0.0
         self.seconds = 0.0
 
-    def read(self):
+    def read(self, is_quiet=False):
         """Read the whole file. Raises BuildError when it is not usable."""
         started = time.monotonic()
         try:
@@ -1729,6 +1729,8 @@ class OsmFile(object):
         except (OSError, EOFError, zlib.error) as error:
             raise BuildError("%s cannot be read: %s" % (self.path, error))
         self.seconds = time.monotonic() - started
+        if is_quiet:
+            return
         log("read %d nodes, %d ways and %d relations (%.1f MB) in %.0f s, "
             "taken over: %d nodes, %d ways, %d relations"
             % (self.found["node"], self.found["way"], self.found["relation"],
@@ -3222,7 +3224,8 @@ def signs_of_riders(args, source):
     sources = [source]
     if args.signs_roads is not None:
         sources.append(OsmFile(args.signs_roads, source.timestamp))
-        sources[1].read()
+        # How much lies around the signs would tell when one more has come.
+        sources[1].read(is_quiet=True)
     try:
         return rider_signs.signs_for_pack(args.signs, sources, args.date)
     except (OSError, rider_signs.NotAList) as error:
@@ -3278,7 +3281,6 @@ def publish_pack(args, points, ways, turns, signs, osm_timestamp, old_pack,
         "turns_by_kind": dict(
             (kind, count) for kind, count in new_pack["kinds"].items()
             if kind not in KINDS),
-        "signs": len(signs),
         "bbox": [fmt_e5(value) for value in bbox],
         "osm_timestamp": osm_timestamp,
     }
