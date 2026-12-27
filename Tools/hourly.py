@@ -10,19 +10,20 @@ One run does this:
 1. The tests (--tests), when a tool or a table has changed since they passed.
    While one of them fails, nothing is published.
 2. The roads. DIR/roads.osm.pbf holds all roads and paths of Vietnam, and the
-   points that the pack takes from the map. The first run makes that file from
-   the extract of Vietnam that Geofabrik publishes every day (about 340 MB),
-   and once a week it starts from there again, so that no small loss can add
-   up. When no pack comes out of it, the next extract gets its turn a day
-   later. In between OpenStreetMap itself says what was changed: one file for
+   points and the signs that the pack takes from the map. The first run makes
+   that file from the extract of Vietnam that Geofabrik publishes every day
+   (about 340 MB), and once a week it starts from there again, so that no small
+   loss can add up. It also starts anew when a changed tool takes more from the
+   map: what the old filters left out is not in the file. When no pack comes
+   out of it, the next extract gets its turn a day later. In between OpenStreetMap itself says what was changed: one file for
    every hour with the edits of the whole world (2 to 6 MB). osmium-tool adds
    them and cuts the result along the border that the extract has.
 3. The pack. build_vn_pack.py makes it from the roads and checks it. It must
-   not have lost over 25 percent of the points, of the roads or of any kind of
-   point that there are at least 40 of, compared with the published one. When
-   such a loss is real, one run by hand with --accept-loss publishes it all
-   the same.
-4. The publication, only when a point or a road differs from what is there:
+   not have lost over 25 percent of the points, of the roads, of the turns or
+   of any kind of them that there are at least 40 of, compared with the
+   published one. When such a loss is real, one run by hand with --accept-loss
+   publishes it all the same.
+4. The publication, only when a line of it differs from what is there:
      vn.wnchanges          what is new since the base, at most 150 KB, see
                            pack_changes.py. The app asks for this file.
      vn-<data time>.wnpack the base: the whole pack as it was at that time
@@ -536,8 +537,8 @@ class Release(object):
 
     TITLE = "Vietnam road data"
     NOTES = (
-        "Road alert points and posted speed limits for Vietnam, brought up to "
-        "date every hour. vn.wnpack is the whole file. Data (c) OpenStreetMap "
+        "Road alert points, posted speed limits and signs that forbid a turn "
+        "for Vietnam, brought up to date every hour. vn.wnpack is the whole file. Data (c) OpenStreetMap "
         "contributors, Open Database License 1.0, "
         "https://www.openstreetmap.org/copyright. Enforcement cameras: also "
         "the places that the police and the provinces of Vietnam publish, "

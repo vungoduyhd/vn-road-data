@@ -671,6 +671,46 @@ class WhenToStartAnewTests(HourlyTestCase):
         code, text = self.go(by="hand")
         self.assertEqual((code, self.extracts()), (0, 2), text)
 
+    def test_new_filters_begin_anew_without_anybody(self):
+        """A run that nobody has started does it, too, as soon as the last
+        extract is six hours old. Until then the published pack stays."""
+        self.go()
+        before = self.published()
+        self.state(filters=["w/highway"])
+        code, text = self.go(now=self.now + HOUR)
+        self.assertEqual((code, self.extracts()), (0, 1), text)
+        self.assertIn("a moment ago", text)
+        self.assertEqual(self.published(), before)
+        code, text = self.go(now=self.now + 7 * HOUR)
+        self.assertEqual((code, self.extracts()), (0, 2), text)
+        self.go(now=self.now + 8 * HOUR)
+        self.assertEqual(self.extracts(), 2)
+
+    def test_a_sign_that_forbids_a_turn(self):
+        """It comes with the extract, and somebody changes it an hour later:
+        that names the road and the junction, not where they are."""
+        members = [("way", 11, "from"), ("node", 4, "via"), ("way", 11, "to")]
+        osm = self.map_after_three_hours()
+        osm.relation(50, members, {"type": "restriction",
+                                   "restriction": "no_u_turn"}, version="1")
+        # A road without a limit counts as well.
+        osm.ways = [way[:2] + ({"highway": "service"},) + way[3:]
+                    if way[0] == 11 else way for way in osm.ways]
+        self.put_extract(osm, START + 3 * HOUR + 60)
+        self.assertEqual(self.go()[0], 0)
+        self.assertEqual(self.lines("out/vn.wnpack", "T "), [
+            "T noUTurn 1060000 10602000 90 270 0 all always"])
+        edit = OsmXml()
+        edit.relation(50, members, {
+            "type": "restriction", "except": "motorcycle",
+            "restriction:conditional": "no_u_turn @ (06:00-09:00)"},
+            version="2")
+        self.put_hour(4, change(edit), newest=True)
+        self.assertEqual(self.go(now=self.now + HOUR)[0], 0)
+        self.assertEqual(self.extracts(), 1)
+        self.assertEqual(self.lines("out/vn.wnpack", "T "), [
+            "T noUTurn 1060000 10602000 90 270 0 cars 1234567/0600-0900"])
+
     def test_when_the_state_is_damaged(self):
         for content in (b"", b"{}", b"[]", b"null", b'{"hour": 1}'):
             self.go(by="hand")
@@ -905,7 +945,8 @@ class SlowTests(HourlyTestCase):
 class PublishTests(PackTestCase):
     """What a phone finds. Every pack here is small and made by hand."""
 
-    def pack(self, hours, limits=(60, 50, 40)):
+    def pack(self, hours, limits=(60, 50, 40), turns=None):
+        """Without a number of turns it is a pack of the time before them."""
         moment = START + hours * HOUR
         lines = ["WNPACK 1", "H region VN",
                  "H generated " + hourly.text_of(moment)[:10],
@@ -914,6 +955,10 @@ class PublishTests(PackTestCase):
                  "P stopSign 1 1 0 -1"]
         lines += ["W %d %d" % (limit, number)
                   for number, limit in enumerate(limits)]
+        if turns is not None:
+            lines.insert(6, "H turns %d" % turns)
+            lines += ["T noUTurn %d 1 0 180 0 all always" % number
+                      for number in range(turns)]
         return ("\n".join(lines) + "\n").encode()
 
     def publish(self, pack, **options):
@@ -984,6 +1029,25 @@ class PublishTests(PackTestCase):
         with mock.patch.object(hourly, "MAX_CHANGES_BYTES", 100):
             self.publish(self.pack(1, (60, 50, 41)))
         self.assertEqual(self.check(self.pack(1, (60, 50, 41))).hunks, [])
+
+    def test_the_first_hour_with_turns(self):
+        """They are too many for the changes, so everybody fetches the new
+        pack once. From then on the changes are small again."""
+        self.publish(self.pack(0))
+        first, second = self.pack(1, turns=5000), self.pack(2, turns=4999)
+        self.publish(first)
+        read = self.check(first)
+        self.assertEqual(read.hunks, [])
+        self.assertTrue(read.base.fits(first))
+        self.publish(second)
+        read = self.check(second)
+        self.assertTrue(read.base.fits(first))
+        self.assertLess(len(self.out("vn.wnchanges")), 500)
+        # Whatever happens to the relations, the points do not hide it.
+        with self.assertRaisesRegex(hourly.Refused, "3749 turns"):
+            self.publish(self.pack(3, turns=3749))
+        with self.assertRaisesRegex(hourly.Refused, "0 turns"):
+            self.publish(self.pack(3))
 
     def test_the_base_in_use_stays_whatever_the_others_are_called(self):
         self.publish(self.pack(0))
