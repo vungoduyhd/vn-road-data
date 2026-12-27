@@ -15,9 +15,10 @@ One run does this:
    (about 340 MB), and once a week it starts from there again, so that no small
    loss can add up. It also starts anew when a changed tool takes more from the
    map: what the old filters left out is not in the file. When no pack comes
-   out of it, the next extract gets its turn a day later. In between OpenStreetMap itself says what was changed: one file for
-   every hour with the edits of the whole world (2 to 6 MB). osmium-tool adds
-   them and cuts the result along the border that the extract has.
+   out of it, the next extract gets its turn a day later. In between
+   OpenStreetMap itself says what was changed: one file for every hour with the
+   edits of the whole world (2 to 6 MB). osmium-tool adds them and cuts the
+   result along the border that the extract has.
 3. The pack. build_vn_pack.py makes it from the roads and checks it. It must
    not have lost over 25 percent of the points, of the roads, of the turns or
    of any kind of them that there are at least 40 of, compared with the
@@ -538,8 +539,8 @@ class Release(object):
     TITLE = "Vietnam road data"
     NOTES = (
         "Road alert points, posted speed limits and signs that forbid a turn "
-        "for Vietnam, brought up to date every hour. vn.wnpack is the whole file. Data (c) OpenStreetMap "
-        "contributors, Open Database License 1.0, "
+        "for Vietnam, brought up to date every hour. vn.wnpack is the whole "
+        "file. Data (c) OpenStreetMap contributors, Open Database License 1.0, "
         "https://www.openstreetmap.org/copyright. Enforcement cameras: also "
         "the places that the police and the provinces of Vietnam publish, "
         "located on OpenStreetMap.")
