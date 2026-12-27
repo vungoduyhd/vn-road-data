@@ -36,14 +36,14 @@ class Town(object):
 
 
 def overpass(town, name="Cầu vượt Ngã Tư", street="Đường Lớn", closed=0, kind=BRIDGE, gap=8):
-    """A street from west to east that parts at 0: the bridge from 60 to 260, the lanes on the ground beside it, one again at 400."""
+    """A street from west to east that parts at 0: the bridge from 60 to 240, the lanes on the ground beside it, one again at 400."""
     town.road([(-300, 0), (0, 0)], name=street)
     town.road([(0, 0), (30, 0), (60, 0)], name=name, flags=closed)
-    town.road([(60, 0), (160, 0), (260, 0)], name=name, flags=kind | closed)
-    town.road([(260, 0), (400, 0)], name=name, flags=closed)
-    town.road([(0, 0), (30, -gap), (160, -gap), (370, -gap), (400, 0)], name=street)
+    town.road([(60, 0), (150, 0), (240, 0)], name=name, flags=kind | closed)
+    town.road([(240, 0), (400, 0)], name=name, flags=closed)
+    town.road([(0, 0), (30, -gap), (150, -gap), (370, -gap), (400, 0)], name=street)
     town.road([(400, 0), (700, 0)], name=street)
-    town.road([(160, -300), (160, -gap), (160, 300)], cls=SECONDARY, oneway=0, name="Đường Ngang")
+    town.road([(150, -300), (150, -gap), (150, 300)], cls=SECONDARY, oneway=0, name="Đường Ngang")
 
 
 class Forks(unittest.TestCase):
@@ -58,9 +58,9 @@ class Forks(unittest.TestCase):
         self.assertEqual(fork.point, at(0, 0))
         self.assertAlmostEqual(fork.heading, 90, delta=1)
         self.assertAlmostEqual(fork.meters, 60, delta=1)
-        self.assertAlmostEqual(fork.run, 200, delta=1)
-        self.assertIn(at(160, 0), fork.up)
-        self.assertIn(at(160, -8), fork.stay)
+        self.assertAlmostEqual(fork.run, 180, delta=1)
+        self.assertIn(at(150, 0), fork.up)
+        self.assertIn(at(150, -8), fork.stay)
 
     def test_motorbikes_may_not_go_up(self):
         town = Town()
@@ -72,6 +72,13 @@ class Forks(unittest.TestCase):
         overpass(town, name="Đường Lớn")
         fork = town.find()[0]
         self.assertEqual((fork.kind, fork.name, fork.flags), (forks.OVERPASS, "Đường Lớn", forks.NAME_OF_STREET))
+
+    def test_a_nameless_bridge_over_a_small_street_may_cross_a_canal(self):
+        """A lane runs along every canal. Only a larger road under the middle makes an overpass of a bridge without a name."""
+        town = Town()
+        overpass(town, name="Đường Lớn")
+        town.ways[-1].cls = TERTIARY
+        self.assertEqual(town.find()[0].kind, forks.WATER)
 
     def test_tunnel(self):
         town = Town()
@@ -132,7 +139,7 @@ class Forks(unittest.TestCase):
         overpass(town)
         town.ways = [way for way in town.ways if way.points[1] != at(30, -8)]
         town.road([(0, 0), (30, -8), (60, -8)], name="Đường Lớn")
-        town.road([(60, -8), (260, -8)], name="Cầu vượt 2", flags=BRIDGE)
+        town.road([(60, -8), (240, -8)], name="Cầu vượt 2", flags=BRIDGE)
         self.assertEqual(town.find(), [])
 
     def test_two_ways_that_meet_before_the_bridge_are_no_choice(self):
@@ -192,7 +199,7 @@ class Forks(unittest.TestCase):
         self.assertEqual(head[0], "WNFORKS 1")
         self.assertEqual(head[4], "H forks 1")
         fork = found[0]
-        self.assertEqual(again, [(fork.kind, fork.point, 90, 60, 0, fork.name, fork.up, fork.stay, 200)])
+        self.assertEqual(again, [(fork.kind, fork.point, 90, 60, 0, fork.name, fork.up, fork.stay, 180)])
 
     def test_a_line_of_the_base_is_understood(self):
         line = "B 7 2 1 2 0 0 %d %s\tCầu vượt\tQL1\txx\n" % (BRIDGE, pack.polyline_encode([at(0, 0), at(50, 0)]))
@@ -227,6 +234,10 @@ class Sides(unittest.TestCase):
 
     def test_between_the_two_nothing_is_said(self):
         self.assertEqual(self.answer([(-300, 0), (0, 0), (30, -5), (370, -5), (400, 0)]), [side.NOT_SURE])
+
+    def test_a_map_that_is_far_off_at_the_fork_says_nothing(self):
+        """Seven metres beside the way up looks just like the way that stays. The fork tells that the whole map is off."""
+        self.assertEqual(self.answer([(-300, -8), (700, -8)]), [side.NOT_SURE])
 
     def test_who_turns_off_below_the_bridge_was_not_up(self):
         """Even where the line lies between the two ways, the corner under the bridge tells it."""
@@ -268,6 +279,8 @@ class Sides(unittest.TestCase):
         item = (forks.WATER, at(0, 0), 90, 30, 0, "Cầu Kênh", [at(0, 0), at(500, 0)], [at(0, 0), at(25, -8), at(30, -200)], 60)
         self.assertEqual(self.answer([(-300, -4), (500, -4)], item=item), [side.UP])
         self.assertEqual(self.answer([(-300, -4), (500, -4)], item=(forks.OVERPASS,) + item[1:]), [side.NOT_SURE])
+        nameless = item[:4] + (forks.NAME_OF_STREET, "Phố Dài") + item[6:]
+        self.assertEqual(self.answer([(-300, -4), (500, -4)], item=nameless), [side.NOT_SURE])
 
     def test_one_word_for_a_bridge_with_two_forks(self):
         second = (self.item[0], at(-150, 0), 90, 210, 0, self.item[5], [at(-150, 0), at(500, 0)], [at(-150, 0), at(-120, -12), at(400, -12)], 200)

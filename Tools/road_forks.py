@@ -13,7 +13,8 @@ road_base.txt comes from road_base.py. The lines of the result:
     H <key> <value>
     F <kind> <lat5> <lon5> <heading> <meters> <flags> <name or ->\\t<polyline up>\\t<polyline that stays>\\t<length>
 
-kind     0 overpass over a crossing, a street or a railway, 1 bridge over water,
+kind     0 overpass over a crossing, a street or a railway, 1 bridge over water
+         and every bridge that does not say what it crosses,
          2 underpass or tunnel (the first line is the way into it),
          3 elevated road for a long way
 heading  direction of travel just before the two part, 0 to 359
@@ -64,6 +65,8 @@ CONNECTOR_MAX = 80.0
 CROSSING_M = 20.0                # the middle road of a wide street is often tied to its sides only by the streets that cross
 CROSSING_MAX = 115.0
 TUNNEL_MIN_M = 40.0              # the road beneath a footbridge or a building is no tunnel, unless it is called one
+OVERPASS_MAX_M = 200.0           # a longer bridge without a name may cross a river together with the road on its bank
+CROSSED_CLASS = 3                # secondary roads and larger ones: the small ones run along every canal
 ELEVATED_M = 900.0               # a nameless bridge from this length on is an elevated road
 CELL = 1000                      # 0.01 degrees, for leaving out what is far from every bridge
 
@@ -532,7 +535,7 @@ class Finder(object):
         elif own:
             fork.kind = WATER
         else:
-            fork.kind = OVERPASS if self.over_road(points, at, run) or self.along_below(points, at, run, stay) else WATER
+            fork.kind = OVERPASS if run <= OVERPASS_MAX_M and self.over_road(points, at, run) else WATER
         fork.flags = 0
         if any(ways[number].closed for number in over) or any(ways[number].closed for number, _, _ in trail):
             fork.flags |= NO_MOTORBIKES_UP
@@ -544,36 +547,29 @@ class Finder(object):
             fork.flags |= SIDE_STREET
 
     def over_road(self, points, at, run):
-        """True when a road runs beneath the middle of the bridge."""
+        """True when a larger road runs beneath the middle of the bridge."""
         if self.crossed is None:
             self.crossed = {}
-            for number, way in enumerate(self.ways):
-                if way.high:
+            for way in self.ways:
+                if way.high or rank_of(way) > CROSSED_CLASS:
                     continue
-                for index, (a, b) in enumerate(zip(way.points, way.points[1:])):
-                    for row in range(min(a[0], b[0]) // 200, max(a[0], b[0]) // 200 + 1):
-                        for column in range(min(a[1], b[1]) // 200, max(a[1], b[1]) // 200 + 1):
-                            self.crossed.setdefault((row, column), []).append((a, b))
+                for a, b in zip(way.points, way.points[1:]):
+                    for cell in cells_of(a, b):
+                        self.crossed.setdefault(cell, []).append((a, b))
         for index, (a, b) in enumerate(zip(points, points[1:])):
             if at[index] >= run:
                 break
-            near = set()
-            for row in range(min(a[0], b[0]) // 200, max(a[0], b[0]) // 200 + 1):
-                for column in range(min(a[1], b[1]) // 200, max(a[1], b[1]) // 200 + 1):
-                    near.update(self.crossed.get((row, column), ()))
-            for c, d in near:
+            for c, d in set(piece for cell in cells_of(a, b) for piece in self.crossed.get(cell, ())):
                 share = crossing(a, b, c, d)
-                if share is not None:
-                    metre = at[index] + share * (at[index + 1] - at[index])
-                    if 0.25 * run <= metre <= 0.75 * run:
-                        return True
+                if share is not None and 0.35 * run <= at[index] + share * (at[index + 1] - at[index]) <= 0.65 * run:
+                    return True
         return False
 
-    @staticmethod
-    def along_below(points, at, run, stay):
-        """True when the way on the ground comes out at the far end of the bridge: then there is no water under it."""
-        end = place_at(points, at, run)
-        return run <= 350.0 and distance_to_line(end, stay[0]) <= 35.0 and stay[1][-1] >= run
+
+def cells_of(a, b):
+    """The cells of about 200 m that a piece of a road may touch."""
+    return [(row, column) for row in range(min(a[0], b[0]) // 200, max(a[0], b[0]) // 200 + 1)
+            for column in range(min(a[1], b[1]) // 200, max(a[1], b[1]) // 200 + 1)]
 
 
 def rank_of(way):
@@ -591,7 +587,7 @@ def crossing(a, b, c, d):
     qx, qy = c[1] - a[1], c[0] - a[0]
     t = (qx * sy - qy * sx) / float(area)
     u = (qx * ry - qy * rx) / float(area)
-    return t if 0.0 < t < 1.0 and 0.0 < u < 1.0 else None
+    return t if 0.0 <= t <= 1.0 and 0.0 < u < 1.0 else None
 
 
 def worth_a_word(fork):

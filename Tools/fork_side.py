@@ -35,7 +35,7 @@ APART_MAX_M = 30.0               # from there on the second way is no longer bes
 ON_IT_M = 12.0                   # a route that near a line runs on it
 OFF_M = 20.0                     # a route that far from a line has left it
 CORNER = 35.0                    # degrees between the route and the way up: a real turn
-CLOSER_M = 3.0                   # so much nearer to one line than to the other, on average
+CLOSER_M = 3.0                   # so much nearer to one line than to the other, on average, and more where the maps differ more
 SHARE = 0.5                      # the same as a share of the distance of the two lines
 SAMPLES_MIN = 4                  # of STEP_M each
 TURNS = frozenset((-8, -3, -2, -1, 1, 2, 3, 6, 8))
@@ -146,18 +146,21 @@ def side_of(route, start, fork):
             return STAYS, "it turns off before the end of the bridge"
         return NOT_SURE, "it lies beside both ways"
 
-    # Which of the two lines does it follow along the ramp?
+    # Which of the two lines does it follow along the ramp? Where the route already lies seven metres off at the fork it
+    # may do so all along, and then six metres nearer to one line mean nothing.
+    needed = max(CLOSER_M, forks.metres(route.place(start), fork.point))
     closer, share, count = along_ramp(samples)
     if count >= SAMPLES_MIN:
-        if closer >= CLOSER_M and share >= SHARE:
+        if closer >= needed and share >= SHARE:
             return UP, "it lies on the way up"
-        if closer <= -CLOSER_M and share <= -SHARE:
+        if closer <= -needed and share <= -SHARE:
             return STAYS, "it lies on the way that stays"
         if share < 0.0:
             return NOT_SURE, "it lies between the two"
 
-    # Only the bridge goes on over the water. Under an overpass the street does too, so this says nothing there.
-    if fork.kind == forks.WATER:
+    # Only the bridge goes on over the water. Under an overpass the street does too, so this says nothing there, nor at a
+    # bridge without a name: it may cross a railway.
+    if fork.kind == forks.WATER and fork.name and not fork.flags & forks.NAME_OF_STREET:
         over = [item for item in samples if fork.meters < item[0]]
         gone = [item for item in over if item[2] > APART_MAX_M]
         if over and all(item[1] <= ON_IT_M for item in over) and len(gone) >= 2 and samples[-1][0] >= bridge_end - 10.0:
@@ -177,10 +180,16 @@ BELOW = ("gam cau", "duoi cau", "chui cau", "duong gom", "song hanh", "duong dan
 
 
 def words_of(route, start, fork, instructions):
-    """What the names of the streets in the instructions say: up, stays or not sure. instructions: [(sign, metre, name)]"""
+    """What the names of the streets in the instructions say: up, stays or not sure. instructions: [(sign, metre, name)]
+
+    An instruction counts when it stands near the fork, or when the road it leads to is still the one in the middle of
+    the bridge.
+    """
     name = plain(fork.name)
+    middle = start + fork.meters + fork.length / 2.0
+    last = max([metre for _, metre, _ in instructions if metre <= middle] or [None], key=lambda metre: -1.0 if metre is None else metre)
     for _, metre, street in instructions:
-        if not start - 60.0 <= metre <= start + fork.meters + 60.0:
+        if metre != last and not start - 60.0 <= metre <= start + fork.meters + 60.0:
             continue
         street = plain(street)
         if street.startswith(BELOW):
