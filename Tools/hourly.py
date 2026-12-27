@@ -500,8 +500,7 @@ class Roads(object):
         border, beside = self._path("signs.poly"), self._path("beside.osm")
         try:
             with open(signs, "rb") as handle:
-                found, _ = rider_signs.read_list(
-                    handle.read(), time.strftime("%Y-%m-%d"))
+                found, _ = rider_signs.read_list(handle.read())
             if not found:
                 return None
             with open(border, "w", encoding="ascii") as handle:

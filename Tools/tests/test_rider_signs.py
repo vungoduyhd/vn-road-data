@@ -5,7 +5,6 @@ Thanh in Ho Chi Minh City and the lake of Hoan Kiem in Ha Noi. No test asks the
 living server, a small one on this computer plays it.
 """
 
-import datetime
 import math
 import os
 import random
@@ -34,21 +33,19 @@ CREDIT = ("M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
 SORRY = b"<!DOCTYPE html>\n<title>Error 1101</title>\n<p>Worker threw</p>\n"
 
 
-def days_ago(days):
-    return str(datetime.date.fromisoformat(TODAY) - datetime.timedelta(days))
-
-
 def line(place=BEN_THANH, **fields):
-    """A line of the list: 50 for motorbikes, on the way to the east."""
+    """A line of the list: 50 for motorbikes, on the way to the east. Another
+    kind has no number and is for all."""
     values = dict(kind="limit", kmh=50, lat5=place[0], lon5=place[1],
-                  heading=90, vehicle="motorbike", reports=1, first=TODAY,
-                  last=TODAY, road="L\u00ea L\u1ee3i")
+                  heading=90, vehicle="motorbike", reports=1)
     assert set(fields) <= set(values), fields
+    if fields.get("kind", "limit") != "limit":
+        values.update(kmh=0, vehicle="all")
     values.update(fields)
     return "\t".join(str(value) for value in values.values())
 
 
-def listing(*lines, head="# NaviTap signs 1"):
+def listing(*lines, head="# NaviTap signs 2"):
     return "".join(text + "\n" for text in (head,) + lines).encode("utf-8")
 
 
@@ -64,19 +61,18 @@ def spot(north, east, place=BEN_THANH):
 class ListTests(unittest.TestCase):
 
     def read(self, *lines):
-        return rider_signs.read_list(listing(*lines), TODAY)
+        return rider_signs.read_list(listing(*lines))
 
     def test_what_a_line_says(self):
         signs, left_out = self.read(
-            line(HOAN_KIEM, kind="townEnd", kmh=0, vehicle="car", heading=0,
-                 reports=12, first=days_ago(900), road=""),
-            line(kind="town", kmh=0, heading=359),
-            line(kmh=120), line(kmh=20))
+            line(HOAN_KIEM, kind="townEnd", heading=0, reports=12),
+            line(kind="town", heading=359),
+            line(kmh=120, vehicle="car"), line(kmh=20))
         self.assertEqual(signs, [
             (0, 20, 1077250, 10669800, 90, 1, 1),
-            (0, 120, 1077250, 10669800, 90, 1, 1),
-            (1, 0, 1077250, 10669800, 359, 1, 1),
-            (2, 0, 2102850, 10585420, 0, 2, 12)])
+            (0, 120, 1077250, 10669800, 90, 2, 1),
+            (1, 0, 1077250, 10669800, 359, 0, 1),
+            (2, 0, 2102850, 10585420, 0, 0, 12)])
         self.assertEqual(left_out, {})
 
     def test_a_wrong_line_is_left_out_and_the_others_count(self):
@@ -84,12 +80,19 @@ class ListTests(unittest.TestCase):
         read, so it never says what was in the line."""
         good = line(HOAN_KIEM)
         for reason, wrong in (
-                ("another number of fields than ten", "limit"),
-                ("another number of fields than ten", line() + "\t"),
-                ("another number of fields than ten", line(road="a\tb")),
+                ("another number of fields than seven", "limit"),
+                ("another number of fields than seven", line() + "\t"),
+                ("another number of fields than seven",
+                 line() + "\t2026-12-27\t2026-12-27\tL\u00ea L\u1ee3i"),
                 ("a kind or a vehicle that is not known", line(kind="Limit")),
                 ("a kind or a vehicle that is not known", line(kind="")),
                 ("a kind or a vehicle that is not known", line(vehicle="bus")),
+                ("a kind or a vehicle that is not known", line(vehicle="0")),
+                ("a sign for somebody else", line(vehicle="all")),
+                ("a sign for somebody else",
+                 line(kind="town", vehicle="motorbike")),
+                ("a sign for somebody else",
+                 line(kind="townEnd", vehicle="car")),
                 ("a number that is none", line(kmh="")),
                 ("a number that is none", line(kmh="5O")),
                 ("a number that is none", line(kmh="050")),
@@ -107,7 +110,7 @@ class ListTests(unittest.TestCase):
                 ("a limit that no sign has", line(kmh=10)),
                 ("a limit that no sign has", line(kmh=55)),
                 ("a limit that no sign has", line(kmh=130)),
-                ("a limit that no sign has", line(kind="town")),
+                ("a limit that no sign has", line(kind="town", kmh=50)),
                 ("a limit that no sign has", line(kind="townEnd", kmh=60)),
                 ("outside of Vietnam", line((829999, 10669800))),
                 ("outside of Vietnam", line((2350001, 10669800))),
@@ -117,17 +120,7 @@ class ListTests(unittest.TestCase):
                 ("a direction that is none", line(heading=360)),
                 ("a number of reports that cannot be", line(reports=0)),
                 ("a number of reports that cannot be", line(reports=1000000)),
-                ("a day that is none", line(first="")),
-                ("a day that is none", line(first="2026-02-30")),
-                ("a day that is none", line(last="27/12/2026")),
-                ("a day that is none", line(last="20261227")),
-                ("days that cannot be", line(first=TODAY, last=days_ago(1))),
-                ("days that cannot be", line(last=days_ago(-2))),
-                ("too long ago", line(first=days_ago(1200),
-                                      last=days_ago(1200))),
-                ("a name that is none", line(road="a" * 81)),
-                ("a name that is none", line(road="a\rH signs 0")),
-                ("a name that is none", line(road="a\x00")),
+                ("a number that is none", line() + "\rH signs 0"),
                 ("the same sign once more", good)):
             with self.subTest(wrong=wrong[:80]):
                 signs, left_out = self.read(good, wrong)
@@ -135,32 +128,31 @@ class ListTests(unittest.TestCase):
                 self.assertEqual(signs[0][2:4], HOAN_KIEM)
                 self.assertEqual(left_out, {reason: 1})
         blob = listing(good) + line().encode("utf-8")[:-2] + b"\xff\n"
-        signs, left_out = rider_signs.read_list(blob, TODAY)
+        signs, left_out = rider_signs.read_list(blob)
         self.assertEqual((len(signs), left_out),
                          (1, {"letters that are none": 1}))
 
     def test_what_just_counts(self):
-        """In Vietnam it is tomorrow already when the job still has today."""
-        for right in (line(last=days_ago(-1)), line(road="\u1ec7" * 80),
-                      line(first=days_ago(1100), last=days_ago(1100)),
-                      line((830000, 10210000)), line((2350000, 10960000))):
+        for right in (line((830000, 10210000)), line((2350000, 10960000)),
+                      line(heading=0), line(heading=359),
+                      line(reports=999999)):
             self.assertEqual(self.read(right)[1], {}, right)
 
     def test_what_is_no_list(self):
         for blob in (b"", b"\n", SORRY, b'{"error": "closed"}',
                      line().encode("utf-8") + b"\n",
-                     listing(line(), head="# NaviTap signs 2"),
-                     listing(line(), head="\ufeff# NaviTap signs 1"),
-                     listing(line(), head="# NaviTap signs 10")):
+                     listing(line(), head="# NaviTap signs 1"),
+                     listing(line(), head="\ufeff# NaviTap signs 2"),
+                     listing(line(), head="# NaviTap signs 20")):
             with self.assertRaisesRegex(rider_signs.NotAList, "not begin"):
-                rider_signs.read_list(blob, TODAY)
+                rider_signs.read_list(blob)
         # The server speaks another language, so the signs must not vanish.
         with self.assertRaisesRegex(rider_signs.NotAList, "none of its 2"):
             self.read("limit 50", "town 0")
 
     def test_a_list_without_signs(self):
         for blob in (listing(), listing().rstrip(), listing("# nobody yet")):
-            self.assertEqual(rider_signs.read_list(blob, TODAY), ([], {}))
+            self.assertEqual(rider_signs.read_list(blob), ([], {}))
 
     def test_no_more_than_20000_lines(self):
         lines = [line((1000000 + number, 10669800))
@@ -347,12 +339,11 @@ class PackTests(PackTestCase):
     def test_the_lines_and_the_header(self):
         self.build(small_map(), out="without.wnpack")
         code, text = self.with_signs(
-            line(kind="town", kmh=0, heading=270, vehicle="car", reports=3,
-                 first=days_ago(40), last=days_ago(33)),
+            line(kind="town", heading=270, reports=3),
             line(), line(kmh=40, heading=0), line(kmh="x"))
         self.assertEqual(code, 0, text)
         signs = ["S 0 50 1077250 10669800 90 1 1",
-                 "S 1 0 1077250 10669800 270 2 3"]
+                 "S 1 0 1077250 10669800 270 0 3"]
         without = self.read("without.wnpack").decode("utf-8").split("\n")
         credit = without[4]
         self.assertEqual(
@@ -363,9 +354,6 @@ class PackTests(PackTestCase):
             "written": "under 10", "left_out": {
                 "a number that is none": "under 10",
                 "beside no road that fits": "under 10"}})
-        # The name of the road and the days stay out of it.
-        for word in ("L\u00ea L\u1ee3i", days_ago(40), days_ago(33)):
-            self.assertNotIn(word.encode("utf-8"), self.read("new.wnpack"))
 
     def test_they_stand_behind_the_signs_that_forbid_a_turn(self):
         osm = small_map()
@@ -455,9 +443,12 @@ class PackTests(PackTestCase):
                  (second, second + "\nP stopSign 1077250 10669800 0 -1")),
                 ("bad S line", (first, first + " 1")),
                 ("a limit that no sign has", ("S 0 50", "S 0 55")),
-                ("a limit that no sign has", ("S 0 50", "S 1 50")),
+                ("a limit that no sign has", ("S 0 50", "S 1 50"),
+                 (" 90 1 1", " 90 0 1")),
                 ("a kind or a vehicle", ("S 0 50", "S 3 0")),
                 ("a kind or a vehicle", (" 90 1 1", " 90 3 1")),
+                ("for somebody else", (" 90 1 1", " 90 0 1")),
+                ("for somebody else", ("S 0 50", "S 2 0")),
                 ("a direction", (" 90 1 1", " 360 1 1")),
                 ("reports", (" 90 1 1", " 90 1 0")),
                 ("bbox header", ("S 0 50 1077250", "S 0 50 1077000"))):
@@ -491,7 +482,7 @@ class PackTests(PackTestCase):
 
     def test_the_apps_that_do_not_know_them_yet(self):
         self.build(small_map(), out="without.wnpack")
-        self.with_signs(line(), line(kind="town", kmh=0))
+        self.with_signs(line(), line(kind="town"))
         self.assertEqual(len(self.lines("new.wnpack", "S ")), 2)
         self.assertEqual(old_reader(self.read("new.wnpack")),
                          old_reader(self.read("without.wnpack")))
@@ -601,9 +592,9 @@ class RoadsAroundTests(HourTestCase):
         base = self.published()
         # Two signs close to each other, so the pieces around them touch.
         self.hand_out(line(), line(HOAN_KIEM), line(kmh="fast"),
-                      line((1077260, 10669600), kind="town", kmh=0))
+                      line((1077260, 10669600), kind="town"))
         self.assertEqual(self.run_at(1), ["S 0 50 1077250 10669800 90 1 1",
-                                          "S 1 0 1077260 10669600 90 1 1"])
+                                          "S 1 0 1077260 10669600 90 0 1"])
         self.assertNotIn("::warning::", self.text)
         changes = self.published("vn.wnchanges")
         self.assertIn(b"\nS 0 50 1077250 10669800 90 1 1\n", changes)
@@ -613,10 +604,10 @@ class RoadsAroundTests(HourTestCase):
         self.assertEqual(self.limits(), [50, 40, 30])
 
     def test_the_same_signs_an_hour_later_are_nothing_new(self):
-        self.hand_out(line(), line(kind="town", kmh=0))
+        self.hand_out(line(), line(kind="town"))
         self.run_at(0)
         before = self.published(), self.published("vn.wnchanges")
-        self.hand_out(line(kind="town", kmh=0), line(road="another name"))
+        self.hand_out(line(kind="town"), line())
         self.let_hours_pass(4, 4)
         self.assertEqual(len(self.run_at(1)), 2)
         self.assertIn("nothing new", self.text)
@@ -819,7 +810,7 @@ class ServerTests(HourTestCase):
     def test_nobody_reads_in_the_log_where_a_sign_stands(self):
         self.hand_out(line(), line(HOAN_KIEM), line(kmh=77))
         self.run_at(0)
-        for word in ("10669800", "10585420", "L\\xea", "77\\t"):
+        for word in ("10669800", "10585420", "77\\t"):
             self.assertNotIn(word, self.text)
 
     def test_nobody_reads_in_the_log_when_a_sign_came(self):

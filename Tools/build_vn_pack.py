@@ -310,8 +310,9 @@ it. They have said yes to that, and nothing here leads back to one of them.
     the number on the sign, 0 for the last two.
   * lat5, lon5 is the place of the sign, heading the direction of travel, 0..359,
     in which it counts.
-  * vehicle is 1 when a rider has read it for a motorbike, 2 for a car.
-  * reports tells how often it was written down.
+  * vehicle is 1 when riders have read it for motorbikes, 2 for cars, 0 where a
+    built up area begins or ends: that counts for all of them.
+  * reports tells on how many days somebody has sent it.
 S lines are sorted by their numbers, from the first one to the last. Without any
 of them the line "H signs" is not there either, and with them the attribution
 line names the riders, too. rider_signs.py tells what is left out.
@@ -3227,7 +3228,7 @@ def signs_of_riders(args, source):
         # How much lies around the signs would tell when one more has come.
         sources[1].read(is_quiet=True)
     try:
-        return rider_signs.signs_for_pack(args.signs, sources, args.date)
+        return rider_signs.signs_for_pack(args.signs, sources)
     except (OSError, rider_signs.NotAList) as error:
         raise BuildError("cannot use the signs %s: %s" % (args.signs, error))
 

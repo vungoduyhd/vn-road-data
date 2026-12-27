@@ -5,15 +5,17 @@ OpenStreetMap has the number on the sign for few roads, and hardly ever the
 signs where a built up area begins or ends. A rider who passes such a sign taps
 the right one, and when they have said yes to it, it goes to the server of the
 app. The server makes one sign out of all reports that mean the same one, and
-hands out a list of them, UTF-8 text with tabs between the fields:
+hands out a list of them, plain text with tabs between the fields:
 
-    # NaviTap signs 1
-    kind  kmh  lat5  lon5  heading  vehicle  reports  first day  last day  road
+    # NaviTap signs 2
+    kind  kmh  lat5  lon5  heading  vehicle  reports
 
 kind is limit, town (a built up area begins) or townEnd, kmh the number on the
-sign, 0 for the other two, vehicle motorbike or car: for whom the rider has
-read it. This makes one line of the pack out of each, the S lines that the head
-of build_vn_pack.py describes. The days and the name of the road stay out.
+sign, 0 for the other two. vehicle tells for whom riders have read a limit,
+motorbike or car. The other two count for all. reports is the number of days on
+which somebody has sent this sign, and it is in the list from the next day on.
+So the list does not tell on which day a rider was out. This makes the S lines
+of the pack out of it, which the head of build_vn_pack.py describes.
 
 Strangers have written what is in the list, so nothing is taken on trust:
   * A line with a wrong field is left out, the others count.
@@ -30,7 +32,6 @@ of the changes in the log still does.
 Python 3.12, standard library only.
 """
 
-import datetime
 import http.client
 import math
 import os
@@ -41,15 +42,12 @@ import urllib.request
 
 import turn_signs
 
-HEAD = "# NaviTap signs 1"
+HEAD = "# NaviTap signs 2"
 KINDS = {"limit": 0, "town": 1, "townEnd": 2}
-VEHICLES = {"motorbike": 1, "car": 2}
+VEHICLES = {"all": 0, "motorbike": 1, "car": 2}
 LIMITS = range(20, 121, 10)
 AREA_E5 = (830000, 10210000, 2350000, 10960000)  # south, west, north, east
 MOST_REPORTS = 999999
-LONGEST_NAME = 80
-OLDEST_DAYS = 3 * 366 + 31       # the server forgets after three years, and a
-                                 # list may be two weeks old here
 # Behind the credit of the pack when signs of riders are in it. The app shows
 # this text. In English: users of NaviTap have written down some of the signs.
 CREDIT = (" M\u1ed9t s\u1ed1 bi\u1ec3n b\u00e1o do ng\u01b0\u1eddi d\u00f9ng "
@@ -81,8 +79,6 @@ ROADS = frozenset((
     "track", "path"))
 
 _WHOLE_RE = re.compile(r"0|[1-9][0-9]{0,8}")
-_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _KEPT_RE = re.compile(rb"[^\n]*\n# fetched ([0-9]{1,12})\n"
                       rb"# ([0-9]{1,9}) lines at ([0-9]{1,12})\n")
 
@@ -99,8 +95,7 @@ def about(count):
     """A number of signs, as the log may tell it.
 
     Everybody can read the logs of the last months. With the exact number they
-    say in which hour somebody has written down a sign, and the list says where
-    and on which day.
+    say when a sign has come or gone, and the list says where it stands.
     """
     if count < 10:
         return "under 10"
@@ -119,16 +114,7 @@ def lines_of(blob):
     return lines
 
 
-def day_of(text):
-    try:
-        if _DAY_RE.fullmatch(text):
-            return datetime.date.fromisoformat(text)
-    except ValueError:
-        pass                     # the 31st of June
-    raise ValueError("a day that is none")
-
-
-def sign_of(line, today):
+def sign_of(line):
     """(kind, kmh, lat5, lon5, heading, vehicle, reports), all as numbers.
 
     Raises ValueError for a wrong line. Its text says what is wrong in general
@@ -138,26 +124,18 @@ def sign_of(line, today):
         fields = line.decode("utf-8").split("\t")
     except UnicodeDecodeError:
         raise ValueError("letters that are none")
-    if len(fields) != 10:
-        raise ValueError("another number of fields than ten")
-    kind, vehicle, road = fields[0], fields[5], fields[9]
+    if len(fields) != 7:
+        raise ValueError("another number of fields than seven")
+    kind, vehicle = fields[0], fields[5]
     if kind not in KINDS or vehicle not in VEHICLES:
         raise ValueError("a kind or a vehicle that is not known")
-    numbers = fields[1:5] + fields[6:7]
+    numbers = fields[1:5] + fields[6:]
     if not all(_WHOLE_RE.fullmatch(number) for number in numbers):
         raise ValueError("a number that is none")
     kmh, lat5, lon5, heading, reports = [int(number) for number in numbers]
-    check_numbers(KINDS[kind], kmh, lat5, lon5, heading, VEHICLES[vehicle],
-                  reports)
-    first, last = day_of(fields[7]), day_of(fields[8])
-    # In Vietnam the day begins seven hours earlier than where the job runs.
-    if first > last or last > today + datetime.timedelta(1):
-        raise ValueError("days that cannot be")
-    if last < today - datetime.timedelta(OLDEST_DAYS):
-        raise ValueError("too long ago")
-    if len(road) > LONGEST_NAME or _CONTROL_RE.search(road):
-        raise ValueError("a name that is none")
-    return (KINDS[kind], kmh, lat5, lon5, heading, VEHICLES[vehicle], reports)
+    sign = (KINDS[kind], kmh, lat5, lon5, heading, VEHICLES[vehicle], reports)
+    check_numbers(*sign)
+    return sign
 
 
 def check_numbers(kind, kmh, lat5, lon5, heading, vehicle, reports):
@@ -165,6 +143,8 @@ def check_numbers(kind, kmh, lat5, lon5, heading, vehicle, reports):
     south, west, north, east = AREA_E5
     if kind not in KINDS.values() or vehicle not in VEHICLES.values():
         raise ValueError("a kind or a vehicle that is not known")
+    if (vehicle == VEHICLES["all"]) != (kind != KINDS["limit"]):
+        raise ValueError("a sign for somebody else")
     if kmh not in (LIMITS if kind == KINDS["limit"] else (0,)):
         raise ValueError("a limit that no sign has")
     if not (south <= lat5 <= north and west <= lon5 <= east):
@@ -175,15 +155,14 @@ def check_numbers(kind, kmh, lat5, lon5, heading, vehicle, reports):
         raise ValueError("a number of reports that cannot be")
 
 
-def read_list(blob, today):
-    """(signs, how many lines were left out for which reason). today is a day
-    as 2026-12-27. Raises NotAList."""
-    today = day_of(today)
+def read_list(blob):
+    """(signs, how many lines were left out for which reason). Raises
+    NotAList."""
     lines = lines_of(blob)
     signs, left_out = set(), {}
     for line in lines:
         try:
-            sign = sign_of(line, today)
+            sign = sign_of(line)
             if sign in signs:
                 raise ValueError("the same sign once more")
             signs.add(sign)
@@ -273,7 +252,7 @@ def newest_list(folder, address, now, say, any_number=False):
     kept = kept_list(path, now)
     try:
         blob = fetch(address)
-        read_list(blob, time.strftime("%Y-%m-%d"))
+        read_list(blob)
         count = len(lines_of(blob))
         longest = kept[1] if kept is not None else (0, now)
         if (kept is not None and not any_number and count > MANY_LINES
@@ -393,11 +372,11 @@ def beside_a_road(signs, roads):
     return [sign for sign in signs if sign in found]
 
 
-def signs_for_pack(path, sources, today):
+def signs_for_pack(path, sources):
     """(what the S lines say, sorted, and a report about them). sources are the
     files with the roads. Raises OSError or NotAList."""
     with open(path, "rb") as handle:
-        signs, left_out = read_list(handle.read(), today)
+        signs, left_out = read_list(handle.read())
     beside = beside_a_road(signs, (road for source in sources
                                    for road in roads_of(source)))
     if len(beside) < len(signs):
