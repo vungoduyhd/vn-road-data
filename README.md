@@ -9,7 +9,7 @@ liệu và công cụ tạo ra dữ liệu đó:
   ba quốc lộ và đường chính, rất ít đường nhỏ. Đường nào ô tô và xe máy có số khác nhau thì ghi riêng từng loại xe.
 - **Biển cấm rẽ trái, rẽ phải, đi thẳng, quay đầu** và biển chỉ cho đi một hướng, khoảng 3.400 biển. Biển nào cũng ghi rõ cấm
   xe gì, cấm giờ nào. Hơn một nửa không cấm xe máy.
-- **822 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
+- **851 vị trí camera phạt nguội** do công an và các địa phương công bố. Muốn biết danh sách nào lấy từ đâu, ngày nào thì xem
   `Tools/cameras/sources.tsv`.
 
 Hai địa chỉ tải về, không bao giờ đổi:
