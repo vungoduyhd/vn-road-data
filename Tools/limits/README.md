@@ -22,7 +22,7 @@ Cách tìm đường trên bản đồ nằm trong `Tools/published_limits.py`, 
 | `lanes` | `all`: mọi làn. `cars`: làn ô tô ở giữa. `motorbikes`: làn xe máy hoặc làn hỗn hợp phía ngoài. |
 | `since` | Có hiệu lực từ khi nào: `2024-05-01`, `2024-05` hoặc `2024`. Nguồn không ghi thì lấy ngày đăng. |
 | `until` | Ngày cuối cùng còn hiệu lực, chỉ ghi khi nguồn nói rõ (ví dụ thí điểm 6 tháng). |
-| `source` | Mã nguồn và số thứ tự, ví dụ `tphcm-1/4`. Tra mã `tphcm-1` trong `sources.tsv`. |
+| `source` | Mã nguồn và số thứ tự, ví dụ `tphcm-3/5`. Tra mã `tphcm-3` trong `sources.tsv`. |
 | `stretch` | Đoạn nào, ghi như trong nguồn. |
 
 ## Số nào được dùng
@@ -32,7 +32,8 @@ Cách tìm đường trên bản đồ nằm trong `Tools/published_limits.py`, 
 - Dòng có hai điểm thì chỉ tính đúng từ điểm này tới điểm kia. Dòng có một điểm thì tính cả con đường cùng tên nối liền với điểm
   đó. Đường trùng tên ở nơi khác không bị dính.
 - Chỉ tính quốc lộ, đường tỉnh và các đường phố chính (từ `trunk` tới `tertiary` trên OpenStreetMap). Nhánh rẽ, đường nội bộ,
-  đường nhỏ thì không. Đường gom, đường song hành cũng không, trừ khi cột `road` ghi đúng tên đường đó.
+  đường nhỏ thì không. Đường gom, đường song hành, đường hai chiều chạy sát bên đường đôi cũng không, trừ khi cột `road` ghi đúng
+  tên đường gom đó.
 - Đường có làn xe máy vẽ riêng trên bản đồ thì số của `motorbikes` vào làn đó, số của `cars` vào các làn giữa. Đường không vẽ
   riêng thì cả hai số cùng nằm trên một đường, xe nào theo số của xe đó.
 - Hai dòng cùng nói về một đoạn thì lấy dòng mới hơn. Cùng ngày thì lấy dòng có đoạn ngắn hơn, vì đó thường là chỗ ngoại lệ.
@@ -45,7 +46,7 @@ Mở `vn_official.tsv` bằng trình soạn văn bản thường (đừng dùng 
 
 ```
 road	at	cars	motorbikes	lanes	since	until	source	stretch
-Võ Văn Kiệt|Đại lộ Đông Tây	10.71697,106.60091 10.76547,106.70004		50	motorbikes	2020-01		tphcm-1/4	Quốc lộ 1 - Ký Con
+Võ Văn Kiệt	10.76797,106.70233 10.73452,106.63493		50	motorbikes	2017-01-21		tphcm-3/5	TP.HCM: hầm sông Sài Gòn - cầu Lò Gốm
 ```
 
 1. Chỉ lấy số do cơ quan chức năng công bố, hoặc báo đăng lại đúng số đó. Chưa rõ thì đừng thêm: báo sai còn tệ hơn không báo.
