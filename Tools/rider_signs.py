@@ -23,8 +23,9 @@ Strangers have written what is in the list, so nothing is taken on trust:
   * A sign has to stand within 25 m of a road on which one may ride in the
     direction of the sign, give or take 40 degrees.
 The log of the job is public. It says roughly how many signs were left out and
-why, but never where one of them stands, and nothing that tells the hour in
-which one came, see about().
+why, but never where one of them stands. The exact numbers would tell the hour
+in which one came, see about(). In an hour in which nothing else is new the size
+of the changes in the log still does.
 
 Python 3.12, standard library only.
 """
