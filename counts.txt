@@ -1,0 +1,6 @@
+47323	"maxspeed"
+8302	"highway"	"traffic_signals"
+5414	"crossing"	"traffic_signals"
+4063	"type"	"restriction"
+1162	"maxspeed:motorcar"
+621	"maxspeed:motorcycle"

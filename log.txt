@@ -1,0 +1,29 @@
+n/highway=traffic_signals
+n/railway=level_crossing
+n/barrier=toll_booth
+n/highway=speed_camera
+n/highway=stop
+n/surveillance:zone=traffic
+n/traffic_sign
+n/traffic_calming
+n/hazard
+w/maxspeed
+r/type=enforcement
+r/type=restriction
+n/crossing=traffic_signals
+n/crossing:signals=yes
+n/highway=*traffic_signals*
+w/maxspeed:motorcar
+w/maxspeed:motorcycle
+47323	"maxspeed"
+8302	"highway"	"traffic_signals"
+5414	"crossing"	"traffic_signals"
+4063	"type"	"restriction"
+1162	"maxspeed:motorcar"
+621	"maxspeed:motorcycle"
+total 10828
+-rw-r--r-- 1 runner runner      161 Dec 27 05:41 counts.txt
+-rw-r--r-- 1 runner runner      349 Dec 27 05:41 filters.txt
+-rw-r--r-- 1 runner runner      510 Dec 27 05:41 log.txt
+-rw-r--r-- 1 runner runner 11069486 Dec 27 05:41 pick.osm.gz
+-rw-r--r-- 1 runner runner       21 Dec 27 05:41 stamp.txt
