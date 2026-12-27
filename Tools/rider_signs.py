@@ -38,6 +38,11 @@ nobody knows here whether two reports came on different ones: somebody may have
 sent the same number twice in an evening, 100 m apart. So the reports are not
 added up, and whoever sends a sign on fewer days than others never moves theirs.
 
+Two numbers for the same vehicle can stand at one place of the list. Often they
+belong to two roads side by side, and the server knows no roads. Where they are
+on one road here as well, in one direction and within 60 m, the one that came on
+more days stays, and with as many the lower one.
+
 The log of the job is public. It says roughly how many signs were left out and
 why, but never where one of them stands. The exact numbers would tell the hour
 in which one came, see about(). In an hour in which nothing else is new the size
@@ -652,10 +657,42 @@ def strongest(group):
     return max(group, key=lambda one: one[1][6])
 
 
+def contradicted(groups):
+    """All signs in the groups whose number does not hold: another one for the
+    same vehicle stands within SAME_M of it, and that one came on more days, or
+    on as many and is lower."""
+    stay, gone = {}, set()
+    numbers = [strongest(group) + (group,) for group in groups
+               if group[0][1][0] == KINDS["limit"]]
+    for here, sign, group in sorted(numbers, key=lambda one: (-one[1][6],
+                                                              one[1][1])):
+        # Those that stay and are so close to each other say the same, so the
+        # next one on each side is enough to look at.
+        row = stay.setdefault(sign[5], [])
+        place = bisect.bisect(row, (here, sign[1]))
+        if any(kmh != sign[1] and abs(there - here) <= SAME_M
+               for there, kmh in row[max(0, place - 1):place + 1]):
+            gone.update(group)
+        else:
+            row.insert(place, (here, sign[1]))
+    return gone
+
+
 def join_along(places, lanes):
-    """The signs, sorted, one for all that belong together."""
-    return sorted(strongest(group)[1] for stretch in stretches_of(places, lanes)
-                  for group in joined(stretch))
+    """(the signs, sorted, one for all that belong together, how many had to go
+    because of another number)."""
+    found, lost = [], 0
+    for stretch in stretches_of(places, lanes):
+        while True:
+            groups = joined(stretch)
+            gone = contradicted(groups)
+            if not gone:
+                break
+            # What they stood between may belong together now.
+            stretch = [one for one in stretch if one not in gone]
+            lost += len(gone)
+        found += [strongest(group)[1] for group in groups]
+    return sorted(found), lost
 
 
 def signs_for_pack(path, sources):
@@ -667,9 +704,11 @@ def signs_for_pack(path, sources):
                                           for road in roads_of(source)))
     if len(places) < len(signs):
         left_out["beside no road that fits"] = len(signs) - len(places)
-    joined = join_along(places, lanes)
-    return joined, {
-        "written": about(len(joined)),
-        "joined_with_another": about(len(places) - len(joined)),
+    found, lost = join_along(places, lanes)
+    if lost:
+        left_out["another number holds at its place"] = lost
+    return found, {
+        "written": about(len(found)),
+        "joined_with_another": about(len(places) - lost - len(found)),
         "left_out": {reason: about(count)
                      for reason, count in left_out.items()}}

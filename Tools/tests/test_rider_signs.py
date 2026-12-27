@@ -50,10 +50,11 @@ def listing(*lines, head="# NaviTap signs 2"):
 
 
 def many(count):
-    """So many signs past the market. The next one always says something else,
-    so none of them is joined with another."""
-    return [line((1077240 + number // 500, 10669550 + number % 500),
-                 kmh=20 + 10 * (number % 2) + 20 * (number // 500))
+    """So many signs, every 500 of them along a road of their own, the first one
+    past the market. A town begins behind each number, so none of them is joined
+    with another."""
+    return [line((1077240 + 90 * (number // 500), 10669550 + number % 500),
+                 **({"kind": "town"} if number % 2 else {}))
             for number in range(count)]
 
 
@@ -323,10 +324,11 @@ class AlongTests(unittest.TestCase):
                 round(lon * 1e5), fields["heading"], fields["vehicle"],
                 fields["reports"]))
         tags = list(tags) + [{}] * (len(roads) - len(tags))
-        found = rider_signs.join_along(*rider_signs.beside_a_road(entries, [
-            (dict({"highway": "primary"}, **more), [spot(*where) for where
-                                                    in road])
-            for road, more in zip(roads, tags)]))
+        found, self.lost = rider_signs.join_along(
+            *rider_signs.beside_a_road(entries, [
+                (dict({"highway": "primary"}, **more), [spot(*where) for where
+                                                        in road])
+                for road, more in zip(roads, tags)]))
         self.assertEqual(found, sorted(found))
         places = [entry[:6] for entry in entries]
         return sorted((places.index(sign[:6]), sign[6]) for sign in found)
@@ -398,6 +400,58 @@ class AlongTests(unittest.TestCase):
                 self.joined((0, same), (100, between), (200, same)),
                 [(0, 1), (1, 1)] if is_one else [(0, 1), (1, 1), (2, 1)],
                 (same, between))
+
+    def test_two_numbers_at_one_place(self):
+        """The one that came on more days stays, and with as many the lower one.
+        It does not matter which of them one meets first."""
+        def sign(place, kmh, reports=1, **more):
+            return place, dict(more, kmh=kmh, reports=reports)
+
+        for here, there in ((0, 58), (58, 0), (0, 0)):
+            for signs, stays in (
+                    ((sign(here, 50, 3), sign(there, 120, 2)), 0),
+                    ((sign(here, 50, 2), sign(there, 120, 3)), 1),
+                    ((sign(here, 50, 2), sign(there, 120, 2)), 0),
+                    ((sign(here, 120), sign(there, 50)), 1)):
+                self.assertEqual([one for one, _ in self.joined(*signs)],
+                                 [stays], signs)
+                self.assertEqual(self.lost, 1)
+        # So far apart it is another sign. So it is one for another vehicle,
+        # for those who come the other way, or for the road beside this one.
+        for other in (sign(62, 120), sign(9, 60, vehicle=2),
+                      sign(9, 60, heading=270), sign((14, 9), 60),
+                      sign(9, 0, kind=1, vehicle=0)):
+            self.assertEqual(self.joined(sign(0, 50, 5), other, roads=(
+                self.ROAD, ((14, -1000), (14, 1000)))),
+                [(0, 5), (1, 1)], other)
+            self.assertEqual(self.lost, 0)
+        # A corner ends the road.
+        self.assertEqual(self.joined(
+            sign(190, 50, 5), sign((20, 200), 60, heading=0),
+            roads=(((0, -1000), (0, 200), (400, 200)),)), [(0, 5), (1, 1)])
+
+    def test_two_numbers_when_all_that_say_the_same_are_one(self):
+        """What counts is the place and the days that a sign has then."""
+        def signs(*places):
+            return [(east, {"kmh": kmh, "reports": reports})
+                    for east, kmh, reports in places]
+
+        for given, expected, lost in (
+                # The 60 stands far behind the 50.
+                (((0, 50, 2), (30, 60, 1), (200, 60, 3)), [(0, 2), (2, 3)], 0),
+                # All that belongs to the wrong one goes with it.
+                (((0, 50, 3), (30, 60, 2), (300, 60, 1)), [(0, 3)], 2),
+                # Nothing stands between the two 50 any more.
+                (((0, 50, 2), (30, 60, 1), (200, 50, 1)), [(0, 2)], 1),
+                (((0, 50, 2), (30, 60, 1), (200, 50, 4)), [(2, 4)], 1),
+                # The 50 has to go itself, so it takes nothing away.
+                (((0, 60, 1), (50, 50, 2), (100, 70, 3)), [(0, 1), (2, 3)], 1),
+                # Without the 60 one more 50 belongs to the first ones, so the
+                # last one stands alone, and there is a 70 beside it.
+                (((0, 50, 3), (320, 60, 1), (350, 50, 4), (410, 50, 1),
+                  (440, 70, 1)), [(2, 4), (3, 1)], 2)):
+            self.assertEqual(self.joined(*signs(*given)), expected, given)
+            self.assertEqual(self.lost, lost, given)
 
     def test_the_road_goes_on_in_another_piece(self):
         """The map cuts a road at every bridge and at many junctions."""
@@ -594,8 +648,9 @@ class PackTests(PackTestCase):
     def test_the_lines_and_the_header(self):
         self.build(small_map(), out="without.wnpack")
         code, text = self.with_signs(
-            line(kind="town", heading=270, reports=3),
-            line(), line(kmh=40, heading=0), line(kmh="x"))
+            line(kind="town", heading=270, reports=3), line(),
+            line((1077250, 10669810), kmh=60), line(kmh=40, heading=0),
+            line(kmh="x"))
         self.assertEqual(code, 0, text)
         signs = ["S 0 50 1077250 10669800 90 1 1",
                  "S 1 0 1077250 10669800 270 0 3"]
@@ -609,6 +664,7 @@ class PackTests(PackTestCase):
             "written": "under 10", "joined_with_another": "under 10",
             "left_out": {
                 "a number that is none": "under 10",
+                "another number holds at its place": "under 10",
                 "beside no road that fits": "under 10"}})
 
     def test_they_stand_behind_the_signs_that_forbid_a_turn(self):
@@ -621,7 +677,7 @@ class PackTests(PackTestCase):
         osm.relation(1, [("way", 60, "from"), ("node", 61, "via"),
                          ("way", 61, "to")],
                      {"type": "restriction", "restriction": "no_left_turn"})
-        code, text = self.with_signs(line(), line(kmh=60), osm=osm)
+        code, text = self.with_signs(line(), line(vehicle="car"), osm=osm)
         self.assertEqual(code, 0, text)
         self.assertEqual([one[0] for one in self.read("new.wnpack").decode(
             "utf-8").split("\n")[-4:-1]], ["T", "S", "S"])
@@ -668,7 +724,7 @@ class PackTests(PackTestCase):
         self.assertFalse(os.path.exists(self.path("new.wnpack")))
 
     def test_the_self_check(self):
-        self.with_signs(line(), line(kmh=60))
+        self.with_signs(line(), line(kmh=60, vehicle="car"))
         good = self.read("new.wnpack").decode("utf-8")
         first, second = self.lines("new.wnpack", "S ")
 
@@ -721,7 +777,7 @@ class PackTests(PackTestCase):
         self.assertIn("21.02850", self.lines("new.wnpack", "H bbox")[0])
 
     def test_a_pack_that_was_cut_off_among_them_is_seen(self):
-        self.with_signs(line(), line(kmh=60))
+        self.with_signs(line(), line(vehicle="car"))
         pack = self.read("new.wnpack")
         builder.pack_counts(pack)
         with self.assertRaisesRegex(ValueError, "1 signs, its header says 2"):
@@ -744,8 +800,8 @@ class PackTests(PackTestCase):
                          old_reader(self.read("without.wnpack")))
 
     def test_the_small_file_of_the_changes_has_them(self):
-        packs = []
-        for lines in ((), (line(),), (line(), line(kmh=60)), (line(kmh=60),)):
+        packs, cars = [], line(vehicle="car")
+        for lines in ((), (line(),), (line(), cars), (cars,)):
             self.with_signs(*lines)
             packs.append(self.read("new.wnpack"))
         for base, pack in zip(packs, packs[1:]):
@@ -763,8 +819,8 @@ class PackTests(PackTestCase):
             place = 1077350 + 100 * number, 10669800
             osm.road(100 + number, [spot(0, -10, place), spot(0, 990, place)],
                      {"highway": "residential"})
-            lines += [line((place[0], place[1] + 9 * step),
-                           kmh=50 + 10 * (step % 2)) for step in range(100)]
+            lines += [line((place[0], place[1] + 9 * step), **(
+                {"kind": "town"} if step % 2 else {})) for step in range(100)]
         self.build(osm, out="without.wnpack")
         code, text = self.with_signs(*lines, osm=osm)
         self.assertEqual(code, 0, text)
@@ -798,14 +854,17 @@ def osmium_with_borders(command, *arguments):
 
 class HourTestCase(test_hourly.HourlyTestCase):
     """A road runs past the market that the file for the pack does not have: it
-    is a small one, and the map knows no limit there."""
+    is a small one, and the map knows no limit there. Three more like it lie
+    north of it, see many."""
 
     def setUp(self):
         super().setUp()
         osm = self.map_after_three_hours()
-        osm.nodes += [(900 + number, spot(0, east), {}, {"version": "1"})
-                      for number, east in enumerate((-300, 300))]
-        test_hourly.road(osm, 90, (900, 901), highway="residential")
+        for number in range(4):
+            ends = 900 + 2 * number, 901 + 2 * number
+            osm.nodes += [(end, spot(100 * number, east), {}, {"version": "1"})
+                          for end, east in zip(ends, (-300, 300))]
+            test_hourly.road(osm, 90 + number, ends, highway="residential")
         self.put_extract(osm, test_hourly.START + 3 * HOUR + 60)
         self.address = self.server.address + "/v1/signs.tsv"
         # Long enough for a computer that is busy: the job runs these tests,
@@ -1012,7 +1071,7 @@ class ServerTests(HourTestCase):
         self.assertEqual(len(self.run_at(7)), 501)
 
     def test_a_thousand_new_signs_and_one_wait_for_somebody_who_looks(self):
-        lines = many(1501)       # every 500 have two numbers of their own
+        lines = many(1501)
         self.hand_out(*lines[:500])
         self.assertEqual(len(self.run_at(0)), 500, "there is no other yet")
         self.hand_out(*lines)
@@ -1183,8 +1242,9 @@ class ServerTests(HourTestCase):
         another part of the map."""
         logs = []
         for hour, count in enumerate((2, 2, 3)):
-            self.hand_out(*[line(kmh=20 + 10 * number)
-                            for number in range(count)],
+            self.hand_out(*[line(kind=kind, kmh=kmh) for kind, kmh in (
+                                ("limit", 50), ("town", 0),
+                                ("townEnd", 0))[:count]],
                           *[line((lat5, 10600100), heading=0) for lat5 in (
                               1090000, 1060000, 1050000)[:count]])
             self.assertEqual(len(self.run_at(hour)), count)
