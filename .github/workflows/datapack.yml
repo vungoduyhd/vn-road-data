@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       accept_loss:
-        description: "Publish also when over 25 percent of the points, of one kind of point or of the roads are gone"
+        description: "Publish also when over 25 percent of the points, of one kind of point or of the roads are gone, or with ten times as many signs of riders"
         type: boolean
         default: false
 
@@ -74,7 +74,8 @@ jobs:
           ACCEPT_LOSS: ${{ inputs.accept_loss && '--accept-loss' || '' }}
         run: |
           python3 Tools/hourly.py --work work --release datapack-latest --first first/vn.wnpack \
-            --history history.tsv --tests Tools/tests --started-by "$STARTED_BY" $ACCEPT_LOSS
+            --history history.tsv --tests Tools/tests --started-by "$STARTED_BY" $ACCEPT_LOSS \
+            --signs https://navitap.vungoduyhd.workers.dev/v1/signs.tsv
 
       # Also after a failure: the hours that were added need not be added again.
       - name: Keep the roads
